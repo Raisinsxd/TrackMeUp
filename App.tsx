@@ -1,6 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { HelpCircle } from 'lucide-react-native'; // add to your lucide-react-native imports
-import { TutorialModal } from './src/components/TutorialModal';
 import {
   Platform,
   Pressable,
@@ -22,6 +20,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  HelpCircle,
   Plus,
   ScanLine,
   Sparkles,
@@ -30,11 +29,11 @@ import {
 } from 'lucide-react-native';
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { AddWalletModal } from './src/components/AddWalletModal';
+import { TutorialModal } from './src/components/TutorialModal';
 import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
-  const [tutorialVisible, setTutorialVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
@@ -51,6 +50,7 @@ function MainDashboard() {
   const [hideBalances, setHideBalances] = useState(false);
   const [txModalVisible, setTxModalVisible] = useState(false);
   const [walletModalVisible, setWalletModalVisible] = useState(false);
+  const [tutorialVisible, setTutorialVisible] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const formatPeso = (val: number) => {
@@ -71,7 +71,6 @@ function MainDashboard() {
     return transactions.filter((tx) => tx.walletId === selectedWalletId);
   }, [transactions, selectedWalletId]);
 
-  // Analytics: Income, Expenses, and Net Cash Flow
   const analytics = useMemo(() => {
     let income = 0;
     let expense = 0;
@@ -178,6 +177,14 @@ function MainDashboard() {
 
           <View style={styles.headerActions}>
             <Pressable
+              onPress={() => setTutorialVisible(true)}
+              style={styles.statusPill}
+            >
+              <HelpCircle size={14} color="#F4D06F" />
+              <Text style={styles.statusPillText}>Guide</Text>
+            </Pressable>
+
+            <Pressable
               onPress={() =>
                 setBannerNotice(
                   'Local-First Guest Mode: All analytics stay on-device until you enable Supabase Cloud Sync.'
@@ -187,14 +194,6 @@ function MainDashboard() {
             >
               <CloudOff size={14} color="#9DD9D2" />
               {isTablet && <Text style={styles.statusPillText}>Offline Guest Mode</Text>}
-            </Pressable>
-
-            <Pressable
-              onPress={() => setTutorialVisible(true)}
-              style={styles.statusPill}
-            >
-              <HelpCircle size={14} color="#F4D06F" />
-              <Text style={styles.statusPillText}>Guide</Text>
             </Pressable>
 
             <Pressable style={styles.primaryHeaderBtn} onPress={() => setTxModalVisible(true)}>
@@ -524,17 +523,16 @@ function MainDashboard() {
         onClose={() => setWalletModalVisible(false)}
         onCreate={handleAddWallet}
       />
-    </View>
 
-    <TutorialModal
-      visible={tutorialVisible}
-      onClose={() => setTutorialVisible(false)}
-      onQuickAction={(action) => {
-        if (action === 'log_tx') setTxModalVisible(true);
-        if (action === 'add_wallet') setWalletModalVisible(true);
-      }}
-    />
-    
+      <TutorialModal
+        visible={tutorialVisible}
+        onClose={() => setTutorialVisible(false)}
+        onQuickAction={(action) => {
+          if (action === 'log_tx') setTxModalVisible(true);
+          if (action === 'add_wallet') setWalletModalVisible(true);
+        }}
+      />
+    </View>
   );
 }
 
@@ -573,7 +571,7 @@ const styles = StyleSheet.create({
   },
   brandName: { fontSize: 18, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
   brandSub: { fontSize: 11, color: '#9DD9D2', fontWeight: '600' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
