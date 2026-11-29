@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -29,29 +29,183 @@ import {
 } from 'lucide-react-native';
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { AddWalletModal } from './src/components/AddWalletModal';
-import { TutorialModal } from './src/components/TutorialModal';
+import {
+  INTERACTIVE_TOUR_STEPS,
+  InteractiveTourOverlay,
+  SpotlightRect,
+} from './src/components/InteractiveTourOverlay';
+import { WelcomePromptModal } from './src/components/WelcomePromptModal';
 import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isTablet = width >= 768;
   const isDesktop = width >= 1024;
+  const scrollRef = useRef<ScrollView>(null);
 
   const topSafePadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? StatusBar.currentHeight ?? 24 : 0
   );
 
-  const [wallets, setWallets] = useState<Wallet[]>(INITIAL_WALLETS);
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  // Start empty by default; sample data is only loaded temporarily during the tutorial
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [selectedWalletId, setSelectedWalletId] = useState<string>('ALL');
   const [hideBalances, setHideBalances] = useState(false);
   const [txModalVisible, setTxModalVisible] = useState(false);
   const [walletModalVisible, setWalletModalVisible] = useState(false);
-  const [tutorialVisible, setTutorialVisible] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
+
+  // First-Time Welcome Prompt State
+  const [welcomeVisible, setWelcomeVisible] = useState(true);
+
+  // Continuous Interactive Focus Tour State
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourStepCompleted, setTourStepCompleted] = useState(false);
+  const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
+
+  const modalHandledRef = useRef(false);
+
+  // Refs for dashboard spotlight targets
+  const eyeBtnRef = useRef<View>(null);
+  const addWalletBtnRef = useRef<View>(null);
+  const logEntryBtnRef = useRef<View>(null);
+  const firstWalletCardRef = useRef<View>(null);
+  const analyticsFocusRef = useRef<View>(null);
+  const showAllBtnRef = useRef<View>(null);
+
+  const currentTourStep = tourActive
+    ? INTERACTIVE_TOUR_STEPS[tourStepIndex]
+    : null;
+  const currentTourStepId = currentTourStep?.id ?? null;
+
+  const isTarget = (stepId: string) => tourActive && currentTourStepId === stepId;
+  const isDisabledByTour = (stepId: string) =>
+    tourActive && currentTourStepId !== stepId;
+
+  const resetToEmptyDashboard = () => {
+    setWallets([]);
+    setTransactions([]);
+    setSelectedWalletId('ALL');
+    setHideBalances(false);
+  };
+
+  const finishAndClearTour = () => {
+    setTourActive(false);
+    setTourStepIndex(0);
+    setTourStepCompleted(false);
+    setTargetRect(null);
+    modalHandledRef.current = false;
+    resetToEmptyDashboard();
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setBannerNotice('Your empty dashboard is ready! Tap "+ Add Wallet" to add your first account.');
+  };
+
+  const handleSkipTutorial = () => {
+    setWelcomeVisible(false);
+    resetToEmptyDashboard();
+  };
+
+  const startTour = () => {
+    setWelcomeVisible(false);
+    // Load temporary sandbox wallets & transactions so the user can test every step
+    setWallets(INITIAL_WALLETS);
+    setTransactions(INITIAL_TRANSACTIONS);
+    setSelectedWalletId('ALL');
+    setHideBalances(false);
+    setTourStepIndex(0);
+    setTourStepCompleted(false);
+    modalHandledRef.current = false;
+    setTourActive(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const measureCurrentTarget = useCallback(() => {
+    if (!tourActive || !currentTourStep || currentTourStep.isModalStep) {
+      setTargetRect(null);
+      return;
+    }
+
+    const refMap: Record<string, React.RefObject<View | null>> = {
+      privacy_toggle: eyeBtnRef,
+      open_add_wallet: addWalletBtnRef,
+      open_log_entry: logEntryBtnRef,
+      filter_wallet: firstWalletCardRef,
+      inspect_analytics: analyticsFocusRef,
+      reset_filter: showAllBtnRef,
+    };
+
+    const activeRef = currentTourStepId ? refMap[currentTourStepId] : null;
+    if (activeRef?.current && typeof activeRef.current.measureInWindow === 'function') {
+      activeRef.current.measureInWindow((x, y, w, h) => {
+        if (w > 0 && h > 0) {
+          setTargetRect({ x, y, width: w, height: h });
+        }
+      });
+    }
+  }, [tourActive, currentTourStep, currentTourStepId]);
+
+  useEffect(() => {
+    if (!tourActive) return;
+    const delay =
+      currentTourStepId === 'open_log_entry' || currentTourStepId === 'filter_wallet'
+        ? 340
+        : 120;
+    const timer = setTimeout(measureCurrentTarget, delay);
+    return () => clearTimeout(timer);
+  }, [
+    tourActive,
+    tourStepIndex,
+    width,
+    height,
+    selectedWalletId,
+    walletModalVisible,
+    txModalVisible,
+    currentTourStepId,
+    measureCurrentTarget,
+  ]);
+
+  const advanceTourStep = () => {
+    setTourStepCompleted(false);
+    setTargetRect(null);
+
+    if (tourStepIndex >= INTERACTIVE_TOUR_STEPS.length - 1) {
+      finishAndClearTour();
+      return;
+    }
+
+    const nextIdx = tourStepIndex + 1;
+    const nextStep = INTERACTIVE_TOUR_STEPS[nextIdx];
+    setTourStepIndex(nextIdx);
+
+    if (nextStep?.id === 'inspect_analytics') {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({
+          y: Math.max(0, analyticsSectionY - 24),
+          animated: true,
+        });
+        setTimeout(measureCurrentTarget, 420);
+      }, 80);
+    } else if (nextStep?.id === 'reset_filter') {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        setTimeout(measureCurrentTarget, 420);
+      }, 80);
+    }
+  };
+
+  const completeStepAndAdvance = (stepId: string, delayMs = 450) => {
+    if (!tourActive || currentTourStepId !== stepId) return;
+    setTourStepCompleted(true);
+    setTimeout(() => {
+      advanceTourStep();
+    }, delayMs);
+  };
 
   const formatPeso = (val: number) => {
     if (hideBalances) return '₱ ••••••';
@@ -135,10 +289,20 @@ function MainDashboard() {
         return { ...w, balance: Math.max(0, w.balance - newTx.amount) };
       })
     );
+
+    if (tourActive && currentTourStepId === 'complete_log_entry' && !modalHandledRef.current) {
+      modalHandledRef.current = true;
+      advanceTourStep();
+    }
   };
 
   const handleAddWallet = (newWallet: Omit<Wallet, 'id'>) => {
     setWallets((prev) => [...prev, { ...newWallet, id: `w-${Date.now()}` }]);
+
+    if (tourActive && currentTourStepId === 'complete_add_wallet' && !modalHandledRef.current) {
+      modalHandledRef.current = true;
+      advanceTourStep();
+    }
   };
 
   const walletMap = useMemo(() => {
@@ -177,17 +341,21 @@ function MainDashboard() {
 
           <View style={styles.headerActions}>
             <Pressable
-              onPress={() => setTutorialVisible(true)}
+              disabled={tourActive}
+              onPress={startTour}
               style={styles.statusPill}
             >
               <HelpCircle size={14} color="#F4D06F" />
-              <Text style={styles.statusPillText}>Guide</Text>
+              <Text style={styles.statusPillText}>
+                {tourActive ? 'Focus Tour' : 'Start Tour'}
+              </Text>
             </Pressable>
 
             <Pressable
+              disabled={tourActive}
               onPress={() =>
                 setBannerNotice(
-                  'Local-First Guest Mode: All analytics stay on-device until you enable Supabase Cloud Sync.'
+                  'Local-First Guest Mode: All analytics stay on-device until you Login.'
                 )
               }
               style={styles.statusPill}
@@ -196,19 +364,42 @@ function MainDashboard() {
               {isTablet && <Text style={styles.statusPillText}>Offline Guest Mode</Text>}
             </Pressable>
 
-            <Pressable style={styles.primaryHeaderBtn} onPress={() => setTxModalVisible(true)}>
-              <Plus size={16} color="#FFF8F0" />
-              <Text style={styles.primaryHeaderBtnText}>Log Entry</Text>
-            </Pressable>
+            <View ref={logEntryBtnRef} collapsable={false}>
+              <Pressable
+                disabled={isDisabledByTour('open_log_entry') || wallets.length === 0}
+                style={[
+                  styles.primaryHeaderBtn,
+                  wallets.length === 0 && !tourActive && { opacity: 0.55 },
+                ]}
+                onPress={() => {
+                  if (wallets.length === 0) {
+                    setBannerNotice('Add at least one wallet first before logging a transaction.');
+                    return;
+                  }
+                  modalHandledRef.current = false;
+                  setTxModalVisible(true);
+                  if (tourActive && currentTourStepId === 'open_log_entry') {
+                    advanceTourStep();
+                  }
+                }}
+              >
+                <Plus size={16} color="#FFF8F0" />
+                <Text style={styles.primaryHeaderBtnText}>Log Entry</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </View>
 
       <ScrollView
+        ref={scrollRef}
+        scrollEnabled={!tourActive || currentTourStepId === 'inspect_analytics'}
+        onScroll={measureCurrentTarget}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingBottom: Math.max(48, insets.bottom + 24),
+            paddingBottom: tourActive ? 220 : Math.max(48, insets.bottom + 24),
             paddingLeft: Math.max(16, insets.left),
             paddingRight: Math.max(16, insets.right),
           },
@@ -216,31 +407,40 @@ function MainDashboard() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          {bannerNotice && (
+          {bannerNotice && !tourActive && (
             <Pressable onPress={() => setBannerNotice(null)} style={styles.noticeBanner}>
               <Sparkles size={16} color="#392F5A" />
               <Text style={styles.noticeText}>{bannerNotice}</Text>
             </Pressable>
           )}
 
-          {/* Hero Section: Net Worth & Cash Flow Analytics + Smart Ingestion */}
+          {/* Hero Section */}
           <View style={[styles.heroGrid, isDesktop && styles.heroGridDesktop]}>
             <View style={[styles.netWorthCard, isDesktop && { flex: 1.5 }]}>
               <View style={styles.netWorthTop}>
                 <View style={styles.netWorthTag}>
                   <View style={styles.liveJasmineDot} />
-                  <Text style={styles.netWorthLabel}>TOTAL COMBINED BALANCE</Text>
+                  <Text style={styles.netWorthLabel}>
+                    {tourActive ? 'SAMPLE TOUR BALANCE' : 'TOTAL COMBINED BALANCE'}
+                  </Text>
                 </View>
-                <Pressable
-                  onPress={() => setHideBalances(!hideBalances)}
-                  style={styles.eyeBtn}
-                >
-                  {hideBalances ? (
-                    <EyeOff size={18} color="#FFF8F0" />
-                  ) : (
-                    <Eye size={18} color="#FFF8F0" />
-                  )}
-                </Pressable>
+
+                <View ref={eyeBtnRef} collapsable={false}>
+                  <Pressable
+                    disabled={isDisabledByTour('privacy_toggle')}
+                    onPress={() => {
+                      setHideBalances(!hideBalances);
+                      completeStepAndAdvance('privacy_toggle', 450);
+                    }}
+                    style={styles.eyeBtn}
+                  >
+                    {hideBalances ? (
+                      <EyeOff size={18} color="#FFF8F0" />
+                    ) : (
+                      <Eye size={18} color="#FFF8F0" />
+                    )}
+                  </Pressable>
+                </View>
               </View>
 
               <Text style={styles.netWorthValue}>{formatPeso(totalNetWorth)}</Text>
@@ -268,14 +468,22 @@ function MainDashboard() {
 
               <View style={styles.captureBtnRow}>
                 <Pressable
+                  disabled={tourActive}
                   style={styles.captureBtnPrimary}
-                  onPress={() => setTxModalVisible(true)}
+                  onPress={() => {
+                    if (wallets.length === 0) {
+                      setBannerNotice('Tap "+ Add Wallet" below first to create an account.');
+                      return;
+                    }
+                    setTxModalVisible(true);
+                  }}
                 >
                   <TrendingUp size={16} color="#FFF8F0" />
                   <Text style={styles.captureBtnPrimaryText}>Add Income / Expense</Text>
                 </Pressable>
 
                 <Pressable
+                  disabled={tourActive}
                   style={styles.captureBtn}
                   onPress={() =>
                     setBannerNotice(
@@ -288,6 +496,7 @@ function MainDashboard() {
                 </Pressable>
 
                 <Pressable
+                  disabled={tourActive}
                   style={styles.captureBtn}
                   onPress={() =>
                     setBannerNotice(
@@ -306,68 +515,130 @@ function MainDashboard() {
           <View style={styles.sectionHeader}>
             <View style={{ flex: 1, paddingRight: 8 }}>
               <Text style={styles.sectionTitle}>Your Wallets & Banks</Text>
-              <Text style={styles.sectionSub}>Tap a card to filter analytics by account</Text>
+              <Text style={styles.sectionSub}>
+                {wallets.length === 0
+                  ? 'No wallets added yet — add your first account to begin'
+                  : 'Tap a card to filter analytics by account'}
+              </Text>
             </View>
 
             <View style={styles.sectionActions}>
-              {selectedWalletId !== 'ALL' && (
-                <Pressable
-                  onPress={() => setSelectedWalletId('ALL')}
-                  style={styles.resetFilterBtn}
-                >
-                  <Text style={styles.resetFilterText}>Show All</Text>
-                </Pressable>
+              {(selectedWalletId !== 'ALL' || isTarget('reset_filter')) && (
+                <View ref={showAllBtnRef} collapsable={false}>
+                  <Pressable
+                    disabled={isDisabledByTour('reset_filter')}
+                    onPress={() => {
+                      setSelectedWalletId('ALL');
+                      completeStepAndAdvance('reset_filter', 450);
+                    }}
+                    style={styles.resetFilterBtn}
+                  >
+                    <Text style={styles.resetFilterText}>Show All</Text>
+                  </Pressable>
+                </View>
               )}
-              <Pressable
-                onPress={() => setWalletModalVisible(true)}
-                style={styles.addWalletBtn}
-              >
-                <Plus size={15} color="#392F5A" />
-                <Text style={styles.addWalletText}>Add Wallet</Text>
-              </Pressable>
+
+              <View ref={addWalletBtnRef} collapsable={false}>
+                <Pressable
+                  disabled={isDisabledByTour('open_add_wallet')}
+                  onPress={() => {
+                    modalHandledRef.current = false;
+                    setWalletModalVisible(true);
+                    if (tourActive && currentTourStepId === 'open_add_wallet') {
+                      advanceTourStep();
+                    }
+                  }}
+                  style={styles.addWalletBtn}
+                >
+                  <Plus size={15} color="#392F5A" />
+                  <Text style={styles.addWalletText}>Add Wallet</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
 
-          <View style={styles.walletGrid}>
-            {wallets.map((w) => {
-              const isSelected = selectedWalletId === w.id;
-              const cardBasis = isDesktop ? '32%' : isTablet ? '48.5%' : '48%';
-              return (
-                <Pressable
-                  key={w.id}
-                  onPress={() => setSelectedWalletId(isSelected ? 'ALL' : w.id)}
-                  style={[
-                    styles.walletCard,
-                    { width: cardBasis as any },
-                    isSelected && {
-                      borderColor: '#392F5A',
-                      borderWidth: 2,
-                      backgroundColor: w.accent,
-                    },
-                  ]}
-                >
-                  <View style={styles.walletCardTop}>
-                    <View style={[styles.walletColorPill, { backgroundColor: w.color }]} />
-                    <Text style={styles.walletTypeTag}>
-                      {w.category.replace('_', ' ').toUpperCase()}
-                    </Text>
-                  </View>
+          {wallets.length === 0 ? (
+            <View style={styles.emptyWalletCard}>
+              <WalletIcon size={28} color="#392F5A" />
+              <Text style={styles.emptyWalletTitle}>No Wallets or Banks Yet</Text>
+              <Text style={styles.emptyWalletDesc}>
+                Add GCash, Maya, SeaBank, GoTyme, or cash to start tracking your combined balance and expenses.
+              </Text>
+              <Pressable
+                onPress={() => setWalletModalVisible(true)}
+                style={styles.emptyWalletCta}
+              >
+                <Plus size={16} color="#FFF8F0" />
+                <Text style={styles.emptyWalletCtaText}>Add Your First Wallet</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.walletGrid}>
+              {wallets.map((w, idx) => {
+                const isSelected = selectedWalletId === w.id;
+                const cardBasis = isDesktop ? '32%' : isTablet ? '48.5%' : '48%';
+                const isFirstCard = idx === 0;
+                const cardDisabled = tourActive && !(isFirstCard && isTarget('filter_wallet'));
 
-                  <Text style={styles.walletName} numberOfLines={1}>
-                    {w.name}
-                  </Text>
-                  <Text style={styles.walletBalance}>{formatPeso(w.balance)}</Text>
-                  {w.accountHint && <Text style={styles.walletHint}>{w.accountHint}</Text>}
-                </Pressable>
-              );
-            })}
-          </View>
+                return (
+                  <View
+                    key={w.id}
+                    ref={isFirstCard ? firstWalletCardRef : undefined}
+                    collapsable={false}
+                    style={{ width: cardBasis as any }}
+                  >
+                    <Pressable
+                      disabled={cardDisabled}
+                      onPress={() => {
+                        const nextId = isSelected ? 'ALL' : w.id;
+                        setSelectedWalletId(nextId);
+                        if (nextId !== 'ALL') {
+                          if (tourActive && currentTourStepId === 'filter_wallet') {
+                            completeStepAndAdvance('filter_wallet', 400);
+                          } else if (!tourActive) {
+                            scrollRef.current?.scrollTo({
+                              y: Math.max(0, analyticsSectionY - 16),
+                              animated: true,
+                            });
+                          }
+                        }
+                      }}
+                      style={[
+                        styles.walletCard,
+                        isSelected && {
+                          borderColor: '#392F5A',
+                          borderWidth: 2,
+                          backgroundColor: w.accent,
+                        },
+                      ]}
+                    >
+                      <View style={styles.walletCardTop}>
+                        <View style={[styles.walletColorPill, { backgroundColor: w.color }]} />
+                        <Text style={styles.walletTypeTag}>
+                          {w.category.replace('_', ' ').toUpperCase()}
+                        </Text>
+                      </View>
+
+                      <Text style={styles.walletName} numberOfLines={1}>
+                        {w.name}
+                      </Text>
+                      <Text style={styles.walletBalance}>{formatPeso(w.balance)}</Text>
+                      {w.accountHint && <Text style={styles.walletHint}>{w.accountHint}</Text>}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          )}
 
           {/* Bottom Split: Analytics Panels + Transaction Ledger */}
-          <View style={[styles.bottomSplit, isDesktop && styles.bottomSplitDesktop]}>
-            {/* Left Column: Asset Allocation + Spending Breakdown */}
+          <View
+            ref={analyticsFocusRef}
+            collapsable={false}
+            onLayout={(e) => setAnalyticsSectionY(e.nativeEvent.layout.y)}
+            style={[styles.bottomSplit, isDesktop && styles.bottomSplitDesktop]}
+          >
             <View style={[styles.analyticsColumn, isDesktop && { flex: 1 }]}>
-              {/* Asset Allocation */}
               <View style={styles.panelCard}>
                 <Text style={styles.panelTitle}>Asset Allocation</Text>
                 <Text style={styles.panelSub}>Distribution across digital & cash accounts</Text>
@@ -403,7 +674,6 @@ function MainDashboard() {
                 </View>
               </View>
 
-              {/* Spending by Category */}
               <View style={styles.panelCard}>
                 <Text style={styles.panelTitle}>Spending Breakdown</Text>
                 <Text style={styles.panelSub}>
@@ -436,7 +706,6 @@ function MainDashboard() {
               </View>
             </View>
 
-            {/* Right Column: Recent Transactions */}
             <View style={[styles.panelCard, isDesktop && { flex: 1.5 }]}>
               <View style={styles.txHeader}>
                 <View>
@@ -461,7 +730,7 @@ function MainDashboard() {
               </View>
 
               {filteredTransactions.length === 0 ? (
-                <Text style={styles.emptyText}>No transactions recorded for this wallet yet.</Text>
+                <Text style={styles.emptyText}>No transactions recorded yet.</Text>
               ) : (
                 filteredTransactions.map((tx) => {
                   const source = walletMap[tx.walletId];
@@ -511,26 +780,51 @@ function MainDashboard() {
         </View>
       </ScrollView>
 
+      {/* First-Time Welcome Prompt */}
+      <WelcomePromptModal
+        visible={welcomeVisible}
+        onSelectSkip={handleSkipTutorial}
+        onSelectTutorial={startTour}
+      />
+
       <AddTransactionModal
         visible={txModalVisible}
         wallets={wallets}
-        onClose={() => setTxModalVisible(false)}
+        tourActive={tourActive && currentTourStepId === 'complete_log_entry'}
+        tourStepIndex={tourStepIndex}
+        onExitTour={finishAndClearTour}
+        onClose={() => {
+          setTxModalVisible(false);
+          if (tourActive && currentTourStepId === 'complete_log_entry' && !modalHandledRef.current) {
+            modalHandledRef.current = true;
+            advanceTourStep();
+          }
+        }}
         onSubmit={handleAddTransaction}
       />
 
       <AddWalletModal
         visible={walletModalVisible}
-        onClose={() => setWalletModalVisible(false)}
+        tourActive={tourActive && currentTourStepId === 'complete_add_wallet'}
+        tourStepIndex={tourStepIndex}
+        onExitTour={finishAndClearTour}
+        onClose={() => {
+          setWalletModalVisible(false);
+          if (tourActive && currentTourStepId === 'complete_add_wallet' && !modalHandledRef.current) {
+            modalHandledRef.current = true;
+            advanceTourStep();
+          }
+        }}
         onCreate={handleAddWallet}
       />
 
-      <TutorialModal
-        visible={tutorialVisible}
-        onClose={() => setTutorialVisible(false)}
-        onQuickAction={(action) => {
-          if (action === 'log_tx') setTxModalVisible(true);
-          if (action === 'add_wallet') setWalletModalVisible(true);
-        }}
+      <InteractiveTourOverlay
+        active={tourActive}
+        stepIndex={tourStepIndex}
+        justCompleted={tourStepCompleted}
+        targetRect={targetRect}
+        onNext={advanceTourStep}
+        onClose={finishAndClearTour}
       />
     </View>
   );
@@ -704,6 +998,35 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   addWalletText: { fontSize: 12, fontWeight: '800', color: '#392F5A' },
+  emptyWalletCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 28,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#392F5A',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyWalletTitle: { fontSize: 16, fontWeight: '900', color: '#392F5A', marginTop: 4 },
+  emptyWalletDesc: {
+    fontSize: 13,
+    color: '#6E6485',
+    textAlign: 'center',
+    maxWidth: 420,
+    lineHeight: 19,
+  },
+  emptyWalletCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FF8811',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  emptyWalletCtaText: { fontSize: 13, fontWeight: '800', color: '#FFF8F0' },
   walletGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

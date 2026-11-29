@@ -8,18 +8,30 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ArrowDownLeft, ArrowUpRight, X } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Sparkles, X } from 'lucide-react-native';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/mockData';
 import { Transaction, TransactionType, Wallet } from '../types/finance';
+import { ModalTourBanner } from './InteractiveTourOverlay';
 
 interface Props {
   visible: boolean;
   wallets: Wallet[];
   onClose: () => void;
   onSubmit: (tx: Omit<Transaction, 'id' | 'transactedAt'>) => void;
+  tourActive?: boolean;
+  tourStepIndex?: number;
+  onExitTour?: () => void;
 }
 
-export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Props) {
+export function AddTransactionModal({
+  visible,
+  wallets,
+  onClose,
+  onSubmit,
+  tourActive = false,
+  tourStepIndex = 4,
+  onExitTour,
+}: Props) {
   const [type, setType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState('');
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
@@ -32,7 +44,7 @@ export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Pro
   };
 
   const handleSave = () => {
-    const parsedAmount = parseFloat(amount);
+    const parsedAmount = parseFloat(amount) || (tourActive ? 150 : 0);
     if (!parsedAmount || parsedAmount <= 0 || !walletId) return;
 
     onSubmit({
@@ -40,12 +52,20 @@ export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Pro
       type,
       amount: parsedAmount,
       category,
-      note: note.trim() || category,
+      note: note.trim() || (tourActive ? 'Mermaid Cafe Coffee' : category),
     });
 
     setAmount('');
     setNote('');
     onClose();
+  };
+
+  const fillTourSample = () => {
+    setType('expense');
+    setAmount('150');
+    setWalletId(wallets[0]?.id ?? '');
+    setCategory('Food & Coffee');
+    setNote('Iced Americano');
   };
 
   const categories = type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
@@ -62,6 +82,21 @@ export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Pro
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+            {tourActive && (
+              <>
+                <ModalTourBanner
+                  stepIndex={tourStepIndex}
+                  onExitTour={onExitTour ?? onClose}
+                />
+                <Pressable onPress={fillTourSample} style={styles.samplePill}>
+                  <Sparkles size={14} color="#392F5A" />
+                  <Text style={styles.samplePillText}>
+                    Tap to Auto-Fill Sample (₱150 Coffee • GCash)
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
             {/* Expense vs Income Switcher */}
             <View style={styles.typeRow}>
               <Pressable
@@ -148,8 +183,13 @@ export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Pro
               style={styles.noteInput}
             />
 
-            <Pressable style={styles.submitBtn} onPress={handleSave}>
-              <Text style={styles.submitText}>Save Entry</Text>
+            <Pressable
+              style={[styles.submitBtn, tourActive && styles.submitBtnTourHighlight]}
+              onPress={handleSave}
+            >
+              <Text style={styles.submitText}>
+                {tourActive ? 'Save Entry (Next Step →)' : 'Save Entry'}
+              </Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -161,7 +201,7 @@ export function AddTransactionModal({ visible, wallets, onClose, onSubmit }: Pro
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(57, 47, 90, 0.72)',
+    backgroundColor: 'rgba(22, 17, 40, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -169,7 +209,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 480,
-    maxHeight: '90%',
+    maxHeight: '92%',
     backgroundColor: '#FFF8F0',
     borderRadius: 24,
     overflow: 'hidden',
@@ -182,12 +222,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#392F5A',
     paddingHorizontal: 22,
-    paddingVertical: 16,
+    paddingVertical: 15,
   },
-  title: { fontSize: 19, fontWeight: '800', color: '#FFF8F0' },
+  title: { fontSize: 18, fontWeight: '800', color: '#FFF8F0' },
   closeBtn: { padding: 6, borderRadius: 999, backgroundColor: 'rgba(255, 248, 240, 0.16)' },
-  body: { padding: 22 },
-  typeRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  body: { padding: 20 },
+  samplePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F4D06F',
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  samplePillText: { fontSize: 12, fontWeight: '800', color: '#392F5A' },
+  typeRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   typeChip: {
     flex: 1,
     flexDirection: 'row',
@@ -254,6 +308,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: 'center',
+  },
+  submitBtnTourHighlight: {
+    borderWidth: 3,
+    borderColor: '#392F5A',
   },
   submitText: { color: '#FFF8F0', fontSize: 15, fontWeight: '800' },
 });

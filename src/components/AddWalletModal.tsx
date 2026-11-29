@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { X } from 'lucide-react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Sparkles, X } from 'lucide-react-native';
 import { Wallet, WalletCategory } from '../types/finance';
+import { ModalTourBanner } from './InteractiveTourOverlay';
 
 interface Props {
   visible: boolean;
   onClose: () => void;
   onCreate: (wallet: Omit<Wallet, 'id'>) => void;
+  tourActive?: boolean;
+  tourStepIndex?: number;
+  onExitTour?: () => void;
 }
 
 const PRESET_COLORS = [
@@ -23,27 +27,43 @@ const CATEGORIES: { key: WalletCategory; label: string }[] = [
   { key: 'cash', label: 'Cash' },
 ];
 
-export function AddWalletModal({ visible, onClose, onCreate }: Props) {
+export function AddWalletModal({
+  visible,
+  onClose,
+  onCreate,
+  tourActive = false,
+  tourStepIndex = 2,
+  onExitTour,
+}: Props) {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<WalletCategory>('ewallet');
+  const [category, setCategory] = useState<WalletCategory>('digital_bank');
   const [balance, setBalance] = useState('');
   const [hint, setHint] = useState('');
-  const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[0]);
+  const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[1]);
 
   const handleCreate = () => {
-    if (!name.trim()) return;
+    const finalName = name.trim() || (tourActive ? 'CIMB Bank' : '');
+    if (!finalName) return;
+
     onCreate({
-      name: name.trim(),
+      name: finalName,
       category,
-      balance: parseFloat(balance) || 0,
+      balance: parseFloat(balance) || (tourActive ? 5000 : 0),
       color: selectedColor.color,
       accent: selectedColor.accent,
-      accountHint: hint.trim() || undefined,
+      accountHint: hint.trim() || (tourActive ? '5.0% p.a.' : undefined),
     });
     setName('');
     setBalance('');
     setHint('');
     onClose();
+  };
+
+  const fillTourSample = () => {
+    setName('CIMB Bank');
+    setCategory('digital_bank');
+    setBalance('5000');
+    setHint('5.0% p.a.');
   };
 
   return (
@@ -57,7 +77,22 @@ export function AddWalletModal({ visible, onClose, onCreate }: Props) {
             </Pressable>
           </View>
 
-          <View style={styles.body}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+            {tourActive && (
+              <>
+                <ModalTourBanner
+                  stepIndex={tourStepIndex}
+                  onExitTour={onExitTour ?? onClose}
+                />
+                <Pressable onPress={fillTourSample} style={styles.samplePill}>
+                  <Sparkles size={14} color="#392F5A" />
+                  <Text style={styles.samplePillText}>
+                    Tap to Auto-Fill Sample (CIMB • ₱5,000)
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
             <Text style={styles.label}>Account Name</Text>
             <TextInput
               value={name}
@@ -116,10 +151,15 @@ export function AddWalletModal({ visible, onClose, onCreate }: Props) {
               ))}
             </View>
 
-            <Pressable style={styles.submitBtn} onPress={handleCreate}>
-              <Text style={styles.submitText}>Create Wallet</Text>
+            <Pressable
+              style={[styles.submitBtn, tourActive && styles.submitBtnTourHighlight]}
+              onPress={handleCreate}
+            >
+              <Text style={styles.submitText}>
+                {tourActive ? 'Create Wallet (Next Step →)' : 'Create Wallet'}
+              </Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -129,14 +169,15 @@ export function AddWalletModal({ visible, onClose, onCreate }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(57, 47, 90, 0.72)',
+    backgroundColor: 'rgba(22, 17, 40, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
   },
   card: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 460,
+    maxHeight: '92%',
     backgroundColor: '#FFF8F0',
     borderRadius: 24,
     overflow: 'hidden',
@@ -149,11 +190,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#392F5A',
     paddingHorizontal: 22,
-    paddingVertical: 16,
+    paddingVertical: 15,
   },
   title: { fontSize: 18, fontWeight: '800', color: '#FFF8F0' },
   closeBtn: { padding: 6, borderRadius: 999, backgroundColor: 'rgba(255, 248, 240, 0.16)' },
-  body: { padding: 22 },
+  body: { padding: 20 },
+  samplePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F4D06F',
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 6,
+  },
+  samplePillText: { fontSize: 12, fontWeight: '800', color: '#392F5A' },
   label: { fontSize: 12, fontWeight: '700', color: '#392F5A', marginTop: 10, marginBottom: 6 },
   input: {
     borderWidth: 1.5,
@@ -181,11 +236,15 @@ const styles = StyleSheet.create({
   colorDot: { width: 34, height: 34, borderRadius: 999 },
   colorDotSelected: { borderWidth: 3, borderColor: '#392F5A', transform: [{ scale: 1.12 }] },
   submitBtn: {
-    marginTop: 22,
+    marginTop: 20,
     backgroundColor: '#FF8811',
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: 'center',
+  },
+  submitBtnTourHighlight: {
+    borderWidth: 3,
+    borderColor: '#392F5A',
   },
   submitText: { color: '#FFF8F0', fontSize: 15, fontWeight: '800' },
 });
