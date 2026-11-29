@@ -16,6 +16,7 @@ import {
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Briefcase,
   CloudOff,
   Eye,
   EyeOff,
@@ -34,13 +35,18 @@ import {
   InteractiveTourOverlay,
   SpotlightRect,
 } from './src/components/InteractiveTourOverlay';
+import {
+  computeNextPaydayISO,
+  SalaryScheduleModal,
+} from './src/components/SalaryScheduleModal';
 import { WelcomePromptModal } from './src/components/WelcomePromptModal';
 import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
-import { Transaction, Wallet } from './src/types/finance';
+import { SalarySchedule, Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const isCompactPhone = width < 400;
   const isTablet = width >= 768;
   const isDesktop = width >= 1024;
   const scrollRef = useRef<ScrollView>(null);
@@ -50,13 +56,14 @@ function MainDashboard() {
     Platform.OS === 'android' ? StatusBar.currentHeight ?? 24 : 0
   );
 
-  // Start empty by default; sample data is only loaded temporarily during the tutorial
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [selectedWalletId, setSelectedWalletId] = useState<string>('ALL');
   const [hideBalances, setHideBalances] = useState(false);
   const [txModalVisible, setTxModalVisible] = useState(false);
   const [walletModalVisible, setWalletModalVisible] = useState(false);
+  const [salaryModalVisible, setSalaryModalVisible] = useState(false);
+  const [salarySchedule, setSalarySchedule] = useState<SalarySchedule | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
 
@@ -88,6 +95,70 @@ function MainDashboard() {
   const isDisabledByTour = (stepId: string) =>
     tourActive && currentTourStepId !== stepId;
 
+  const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
+    const created: Transaction = {
+      id: `tx-sal-${Date.now()}`,
+      walletId: sched.walletId,
+      type: 'income',
+      amount: sched.amount,
+      category: 'Salary / Freelance',
+      note: `${sched.employerNote} (Auto)`,
+      transactedAt: 'Auto-Credited Today',
+    };
+
+   const lastCreditedDateRef = useRef<string | null>(null);
+
+  const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
+    const created: Transaction = {
+      id: `tx-sal-${Date.now()}`,
+      walletId: sched.walletId,
+      type: 'income',
+      amount: sched.amount,
+      category: 'Salary / Freelance',
+      note: `${sched.employerNote} (Auto)`,
+      transactedAt: 'Auto-Credited Today',
+    };
+
+    setTransactions((prev) => [created, ...prev]);
+    setWallets((prev) =>
+      prev.map((w) =>
+        w.id === sched.walletId ? { ...w, balance: w.balance + sched.amount } : w
+      )
+    );
+  }, []);
+
+  // Automatically check if a scheduled payday has arrived (fires at most once per date)
+  useEffect(() => {
+    if (!salarySchedule || !salarySchedule.enabled || tourActive) return;
+
+    const today = new Date();
+    const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(today.getDate()).padStart(2, '0')}`;
+
+    if (
+      todayISO >= salarySchedule.nextPaydayISO &&
+      lastCreditedDateRef.current !== todayISO
+    ) {
+      lastCreditedDateRef.current = todayISO;
+      creditSalaryEntry(salarySchedule);
+
+      const nextISO = computeNextPaydayISO(
+        salarySchedule.frequency,
+        salarySchedule.dayOfMonth,
+        salarySchedule.semiMonthlyPair,
+        salarySchedule.nextPaydayISO,
+        true // Advance strictly past today
+      );
+
+      setSalarySchedule((prev) => (prev ? { ...prev, nextPaydayISO: nextISO } : null));
+      setBannerNotice(
+        `Payday! ₱${salarySchedule.amount.toLocaleString('en-PH')} was automatically added to your account.`
+      );
+    }
+  }, [salarySchedule, tourActive, creditSalaryEntry]);
+
   const resetToEmptyDashboard = () => {
     setWallets([]);
     setTransactions([]);
@@ -113,7 +184,6 @@ function MainDashboard() {
 
   const startTour = () => {
     setWelcomeVisible(false);
-    // Load temporary sandbox wallets & transactions so the user can test every step
     setWallets(INITIAL_WALLETS);
     setTransactions(INITIAL_TRANSACTIONS);
     setSelectedWalletId('ALL');
@@ -317,14 +387,14 @@ function MainDashboard() {
     <View style={styles.screenRoot}>
       <StatusBar barStyle="light-content" backgroundColor="#392F5A" translucent />
 
-      {/* Top Navigation Bar in Space Indigo */}
+      {/* Top Navigation Bar in Space Indigo (Mobile-Responsive) */}
       <View
         style={[
           styles.topBar,
           {
             paddingTop: topSafePadding + 10,
-            paddingLeft: Math.max(16, insets.left),
-            paddingRight: Math.max(16, insets.right),
+            paddingLeft: Math.max(14, insets.left),
+            paddingRight: Math.max(14, insets.right),
           },
         ]}
       >
@@ -333,34 +403,45 @@ function MainDashboard() {
             <View style={styles.logoBadge}>
               <WalletIcon size={18} color="#392F5A" />
             </View>
-            <View>
-              <Text style={styles.brandName}>TrackMeUp</Text>
-              <Text style={styles.brandSub}>Personal Transaction Analytics</Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={styles.brandName} numberOfLines={1}>
+                TrackMeUp
+              </Text>
+              {isTablet && (
+                <Text style={styles.brandSub} numberOfLines={1}>
+                  Personal Transaction Analytics
+                </Text>
+              )}
             </View>
           </View>
 
           <View style={styles.headerActions}>
+            {/* Compact Icon Pill on Mobile, Labeled Pill on Tablet/Desktop */}
             <Pressable
               disabled={tourActive}
               onPress={startTour}
-              style={styles.statusPill}
+              accessibilityLabel="Start Tutorial Tour"
+              style={isTablet ? styles.statusPill : styles.iconOnlyPill}
             >
-              <HelpCircle size={14} color="#F4D06F" />
-              <Text style={styles.statusPillText}>
-                {tourActive ? 'Focus Tour' : 'Start Tour'}
-              </Text>
+              <HelpCircle size={16} color="#F4D06F" />
+              {isTablet && (
+                <Text style={styles.statusPillText}>
+                  {tourActive ? 'Focus Tour' : 'Start Tour'}
+                </Text>
+              )}
             </Pressable>
 
             <Pressable
               disabled={tourActive}
               onPress={() =>
                 setBannerNotice(
-                  'Local-First Guest Mode: All analytics stay on-device until you Login.'
+                  'Local-First Guest Mode: All analytics stay on-device until you enable Supabase Cloud Sync.'
                 )
               }
-              style={styles.statusPill}
+              accessibilityLabel="Offline Guest Mode"
+              style={isTablet ? styles.statusPill : styles.iconOnlyPill}
             >
-              <CloudOff size={14} color="#9DD9D2" />
+              <CloudOff size={16} color="#9DD9D2" />
               {isTablet && <Text style={styles.statusPillText}>Offline Guest Mode</Text>}
             </Pressable>
 
@@ -369,6 +450,7 @@ function MainDashboard() {
                 disabled={isDisabledByTour('open_log_entry') || wallets.length === 0}
                 style={[
                   styles.primaryHeaderBtn,
+                  isCompactPhone && { paddingHorizontal: 10, paddingVertical: 8 },
                   wallets.length === 0 && !tourActive && { opacity: 0.55 },
                 ]}
                 onPress={() => {
@@ -384,7 +466,9 @@ function MainDashboard() {
                 }}
               >
                 <Plus size={16} color="#FFF8F0" />
-                <Text style={styles.primaryHeaderBtnText}>Log Entry</Text>
+                <Text style={styles.primaryHeaderBtnText}>
+                  {isCompactPhone ? 'Log' : 'Log Entry'}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -445,6 +529,20 @@ function MainDashboard() {
 
               <Text style={styles.netWorthValue}>{formatPeso(totalNetWorth)}</Text>
 
+              {/* Active Auto-Salary Status Pill if configured */}
+              {salarySchedule?.enabled && (
+                <Pressable
+                  onPress={() => setSalaryModalVisible(true)}
+                  style={styles.activeSalaryPill}
+                >
+                  <Briefcase size={13} color="#392F5A" />
+                  <Text style={styles.activeSalaryText}>
+                    Auto-Salary: {formatPeso(salarySchedule.amount)} • Next{' '}
+                    {salarySchedule.nextPaydayISO}
+                  </Text>
+                </Pressable>
+              )}
+
               <View style={styles.netWorthFooter}>
                 <View style={styles.metricBadge}>
                   <Text style={styles.metricLabel}>Total Inflow</Text>
@@ -457,12 +555,12 @@ function MainDashboard() {
               </View>
             </View>
 
-            {/* Quick Smart Capture Card */}
+            {/* Quick Smart Capture & Employed Auto-Salary Card */}
             <View style={[styles.captureCard, isDesktop && { flex: 1 }]}>
               <View>
                 <Text style={styles.captureTitle}>Import & Log Transactions</Text>
                 <Text style={styles.captureDesc}>
-                  Track spending across GCash, Maya, and banks via statement imports, receipt OCR, or manual entries.
+                  Log income/expenses, automate your employed salary schedule, or import statements.
                 </Text>
               </View>
 
@@ -480,6 +578,23 @@ function MainDashboard() {
                 >
                   <TrendingUp size={16} color="#FFF8F0" />
                   <Text style={styles.captureBtnPrimaryText}>Add Income / Expense</Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={tourActive}
+                  style={styles.captureBtnSalary}
+                  onPress={() => {
+                    if (wallets.length === 0) {
+                      setBannerNotice('Add a payroll wallet first before setting up Auto-Salary.');
+                      return;
+                    }
+                    setSalaryModalVisible(true);
+                  }}
+                >
+                  <Briefcase size={16} color="#392F5A" />
+                  <Text style={styles.captureBtnText}>
+                    {salarySchedule?.enabled ? 'Edit Auto-Salary' : 'Employed? Auto-Salary'}
+                  </Text>
                 </Pressable>
 
                 <Pressable
@@ -818,6 +933,32 @@ function MainDashboard() {
         onCreate={handleAddWallet}
       />
 
+      <SalaryScheduleModal
+        visible={salaryModalVisible}
+        wallets={wallets}
+        schedule={salarySchedule}
+        onClose={() => setSalaryModalVisible(false)}
+        onSaveSchedule={(next) => {
+          lastCreditedDateRef.current = null;
+          setSalarySchedule(next);
+          setBannerNotice(
+            `Auto-Salary saved! ₱${next.amount.toLocaleString('en-PH')} scheduled for ${next.nextPaydayISO}.`
+          );
+        }}
+        onDisableSchedule={() => {
+          setSalarySchedule(null);
+          setBannerNotice('Automatic salary schedule turned off.');
+        }}
+        onTriggerNow={(sched) => {
+          creditSalaryEntry(sched);
+          setBannerNotice(
+            `Credited ₱${sched.amount.toLocaleString('en-PH')} salary to ${
+              walletMap[sched.walletId]?.name ?? 'wallet'
+            }!`
+          );
+        }}
+      />
+
       <InteractiveTourOverlay
         active={tourActive}
         stepIndex={tourStepIndex}
@@ -844,7 +985,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#392F5A',
     borderBottomWidth: 2,
     borderBottomColor: '#F4D06F',
-    paddingBottom: 14,
+    paddingBottom: 12,
     alignItems: 'center',
   },
   topBarInner: {
@@ -853,19 +994,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9, flexShrink: 1 },
   logoBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: '#F4D06F',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brandName: { fontSize: 18, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
+  brandName: { fontSize: 17, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
   brandSub: { fontSize: 11, color: '#9DD9D2', fontWeight: '600' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  iconOnlyPill: {
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 248, 240, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(157, 217, 210, 0.45)',
+  },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -881,11 +1033,11 @@ const styles = StyleSheet.create({
   primaryHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: '#FF8811',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 11,
   },
   primaryHeaderBtnText: { color: '#FFF8F0', fontSize: 13, fontWeight: '800' },
   scrollContent: { paddingTop: 18, alignItems: 'center' },
@@ -920,7 +1072,23 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: '900',
     color: '#FFF8F0',
-    marginVertical: 12,
+    marginVertical: 10,
+  },
+  activeSalaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: '#F4D06F',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
+  activeSalaryText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#392F5A',
   },
   netWorthFooter: { flexDirection: 'row', gap: 12, marginTop: 4 },
   metricBadge: {
@@ -956,6 +1124,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   captureBtnPrimaryText: { fontSize: 12, fontWeight: '700', color: '#FFF8F0' },
+  captureBtnSalary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F4D06F',
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
   captureBtn: {
     flexDirection: 'row',
     alignItems: 'center',

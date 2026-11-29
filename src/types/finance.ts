@@ -25,3 +25,19 @@ export interface Transaction {
   note: string;
   transactedAt: string;
 }
+
+export type SalaryFrequency = 'monthly' | 'semi_monthly' | 'bi_weekly';
+
+export interface SalarySchedule {
+  enabled: boolean;
+  amount: number;
+  walletId: string;
+  frequency: SalaryFrequency;
+  /** Used for 'monthly' (1..31) */
+  dayOfMonth: number;
+  /** Used for 'semi_monthly' ('15_30' or '5_20') */
+  semiMonthlyPair: '15_30' | '5_20';
+  /** ISO date string 'YYYY-MM-DD' for next scheduled payout */
+  nextPaydayISO: string;
+  employerNote: string;
+}
