@@ -24,6 +24,7 @@ import {
   SalarySchedule,
   Wallet,
 } from '../types/finance';
+import { HorizontalChipScroller } from './HorizontalChipScroller';
 import { ModalTourBanner } from './InteractiveTourOverlay';
 
 interface Props {
@@ -126,6 +127,7 @@ export function SalaryScheduleModal({
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
   const [frequency, setFrequency] = useState<SalaryFrequency>('bi_monthly');
   const [dayOfMonth, setDayOfMonth] = useState('30');
+  const [isAmountFocused, setIsAmountFocused] = useState(false);
 
   const [hourlyRate, setHourlyRate] = useState('');
   const [hoursWorked, setHoursWorked] = useState('40');
@@ -370,34 +372,27 @@ export function SalaryScheduleModal({
               </View>
             ) : (
               <>
-                {/* Amount Input */}
-            <Text style={[styles.label, isAmountFocused && { color: '#E06D00' }]}>
-              Net Pay Per Payout (PHP) {isAmountFocused ? '• Typing...' : ''}
-            </Text>
-            <View
-              style={[
-                styles.amountBox,
-                isAmountFocused && {
-                  borderColor: '#FF8811',
-                  backgroundColor: '#FFFDF9',
-                  ...(Platform.OS === 'web'
-                    ? ({ boxShadow: '0 0 0 3px rgba(255, 136, 17, 0.25)' } as any)
-                    : {}),
-                },
-              ]}
-            >
-              <Text style={styles.currencyPrefix}>₱</Text>
-              <TextInput
-                value={amount}
-                onChangeText={setAmount}
-                onFocus={() => setIsAmountFocused(true)}
-                onBlur={() => setIsAmountFocused(false)}
-                placeholder="0.00"
-                placeholderTextColor="#8B839E"
-                keyboardType="decimal-pad"
-                style={styles.amountInput}
-              />
-            </View>
+                <Text style={[styles.label, isAmountFocused && styles.labelFocused]}>
+                  Net Pay Per Payout (PHP) {isAmountFocused ? '• Typing...' : ''}
+                </Text>
+                <View
+                  style={[
+                    styles.amountBox,
+                    isAmountFocused && styles.amountBoxFocused,
+                  ]}
+                >
+                  <Text style={styles.currencyPrefix}>₱</Text>
+                  <TextInput
+                    value={amount}
+                    onChangeText={setAmount}
+                    onFocus={() => setIsAmountFocused(true)}
+                    onBlur={() => setIsAmountFocused(false)}
+                    placeholder="0.00"
+                    placeholderTextColor="#8B839E"
+                    keyboardType="decimal-pad"
+                    style={styles.amountInput}
+                  />
+                </View>
               </>
             )}
 
@@ -447,11 +442,7 @@ export function SalaryScheduleModal({
                 Add a wallet first before enabling auto-salary.
               </Text>
             ) : (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.chipScroll}
-              >
+              <HorizontalChipScroller>
                 {wallets.map((w) => {
                   const selected = w.id === walletId;
                   return (
@@ -469,7 +460,7 @@ export function SalaryScheduleModal({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </HorizontalChipScroller>
             )}
 
             <Text style={styles.label}>Income Label</Text>
@@ -589,6 +580,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   label: { fontSize: 12, fontWeight: '700', color: '#392F5A', marginTop: 12, marginBottom: 6 },
+  labelFocused: { color: '#E06D00' },
   subLabel: { fontSize: 11, fontWeight: '700', color: '#392F5A', marginBottom: 4, marginTop: 6 },
   warningText: { fontSize: 12, color: '#E06D00', fontWeight: '700' },
   freqRow: { flexDirection: 'row', gap: 8 },
@@ -626,6 +618,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#392F5A',
     backgroundColor: '#FFF8F0',
+    ...Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0 } as any }),
   },
   computedPhpRow: {
     flexDirection: 'row',
@@ -648,6 +641,20 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
   },
+  amountBoxFocused: {
+    borderColor: '#FF8811',
+    backgroundColor: '#FFFDF9',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#FF8811',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 3 },
+      web: { boxShadow: '0 0 0 3px rgba(255, 136, 17, 0.25)' } as any,
+    }),
+  },
   currencyPrefix: { fontSize: 22, fontWeight: '900', color: '#FF8811', marginRight: 6 },
   amountInput: {
     flex: 1,
@@ -655,7 +662,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#392F5A',
     paddingVertical: 9,
-    ...Platform.select({ web: { outlineStyle: 'none' } as any }),
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    ...Platform.select({
+      web: { outlineStyle: 'none', outlineWidth: 0, boxShadow: 'none' } as any,
+    }),
   },
   presetRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dayPill: {
@@ -682,6 +693,7 @@ const styles = StyleSheet.create({
     color: '#392F5A',
     backgroundColor: '#FFFFFF',
     textAlign: 'center',
+    ...Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0 } as any }),
   },
   biMonthlyBadge: {
     marginTop: 10,
@@ -692,7 +704,6 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   biMonthlyText: { fontSize: 12, color: '#392F5A' },
-  chipScroll: { flexDirection: 'row', marginBottom: 2 },
   walletChip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -712,6 +723,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#392F5A',
     backgroundColor: '#FFFFFF',
+    ...Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0 } as any }),
   },
   previewBox: {
     flexDirection: 'row',
