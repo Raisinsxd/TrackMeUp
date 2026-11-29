@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Globe,
   Play,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -23,6 +24,7 @@ import {
   SalarySchedule,
   Wallet,
 } from '../types/finance';
+import { ModalTourBanner } from './InteractiveTourOverlay';
 
 interface Props {
   visible: boolean;
@@ -32,6 +34,9 @@ interface Props {
   onSaveSchedule: (next: SalarySchedule) => void;
   onDisableSchedule: () => void;
   onTriggerNow: (schedule: SalarySchedule) => void;
+  tourActive?: boolean;
+  tourStepIndex?: number;
+  onExitTour?: () => void;
 }
 
 export function getTodayISO(): string {
@@ -85,7 +90,6 @@ export function computeNextPaydayISO(
   }
 
   if (frequency === 'bi_monthly') {
-    // Strictly 15th & 30th (or last day of Feb)
     const maxThisMonth = new Date(year, month + 1, 0).getDate();
     const d1 = Math.min(15, maxThisMonth);
     const d2 = Math.min(30, maxThisMonth);
@@ -97,7 +101,6 @@ export function computeNextPaydayISO(
     return formatISO(new Date(year, month + 1, Math.min(15, maxNextMonth)));
   }
 
-  // Per Hour (International): scheduled payout date (defaults to +14 days if rolling forward)
   if (advancePastToday) {
     return addDaysISO(getTodayISO(), 14);
   }
@@ -115,13 +118,15 @@ export function SalaryScheduleModal({
   onSaveSchedule,
   onDisableSchedule,
   onTriggerNow,
+  tourActive = false,
+  tourStepIndex = 4,
+  onExitTour,
 }: Props) {
   const [amount, setAmount] = useState('');
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
   const [frequency, setFrequency] = useState<SalaryFrequency>('bi_monthly');
   const [dayOfMonth, setDayOfMonth] = useState('30');
 
-  // Hourly (International) state
   const [hourlyRate, setHourlyRate] = useState('');
   const [hoursWorked, setHoursWorked] = useState('40');
   const [exchangeRate, setExchangeRate] = useState('58.50');
@@ -157,7 +162,9 @@ export function SalaryScheduleModal({
   })();
 
   const effectivePhpAmount =
-    frequency === 'hourly' ? computedHourlyPhp : parseFloat(amount) || 0;
+    frequency === 'hourly'
+      ? computedHourlyPhp
+      : parseFloat(amount) || (tourActive ? 15000 : 0);
 
   const previewNextDate = computeNextPaydayISO(
     frequency,
@@ -206,6 +213,13 @@ export function SalaryScheduleModal({
     onClose();
   };
 
+  const fillTourSample = () => {
+    setFrequency('bi_monthly');
+    setAmount('15000');
+    setWalletId(wallets[0]?.id ?? '');
+    setEmployerNote('Bi-Monthly Payroll');
+  };
+
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -221,11 +235,25 @@ export function SalaryScheduleModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+            {tourActive && (
+              <>
+                <ModalTourBanner
+                  stepIndex={tourStepIndex}
+                  onExitTour={onExitTour ?? onClose}
+                />
+                <Pressable onPress={fillTourSample} style={styles.samplePill}>
+                  <Sparkles size={14} color="#392F5A" />
+                  <Text style={styles.samplePillText}>
+                    Tap to Auto-Fill Sample (₱15,000 • 15th & 30th)
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
             <Text style={styles.helperBanner}>
               Automatically logs your salary as Income on your selected payroll schedule.
             </Text>
 
-            {/* Pay Frequency Selector: Monthly, Bi-Monthly (15th & 30th), or Per Hour */}
             <Text style={styles.label}>Pay Schedule Type</Text>
             <View style={styles.freqRow}>
               <Pressable
@@ -274,7 +302,6 @@ export function SalaryScheduleModal({
               </Pressable>
             </View>
 
-            {/* Amount Input (Monthly / Bi-Monthly) OR International Hourly Calculator */}
             {frequency === 'hourly' ? (
               <View style={styles.hourlyBox}>
                 <View style={styles.hourlyHeaderRow}>
@@ -343,22 +370,37 @@ export function SalaryScheduleModal({
               </View>
             ) : (
               <>
-                <Text style={styles.label}>Net Pay Per Payout (PHP)</Text>
-                <View style={styles.amountBox}>
-                  <Text style={styles.currencyPrefix}>₱</Text>
-                  <TextInput
-                    value={amount}
-                    onChangeText={setAmount}
-                    placeholder="0.00"
-                    placeholderTextColor="#8B839E"
-                    keyboardType="decimal-pad"
-                    style={styles.amountInput}
-                  />
-                </View>
+                {/* Amount Input */}
+            <Text style={[styles.label, isAmountFocused && { color: '#E06D00' }]}>
+              Net Pay Per Payout (PHP) {isAmountFocused ? '• Typing...' : ''}
+            </Text>
+            <View
+              style={[
+                styles.amountBox,
+                isAmountFocused && {
+                  borderColor: '#FF8811',
+                  backgroundColor: '#FFFDF9',
+                  ...(Platform.OS === 'web'
+                    ? ({ boxShadow: '0 0 0 3px rgba(255, 136, 17, 0.25)' } as any)
+                    : {}),
+                },
+              ]}
+            >
+              <Text style={styles.currencyPrefix}>₱</Text>
+              <TextInput
+                value={amount}
+                onChangeText={setAmount}
+                onFocus={() => setIsAmountFocused(true)}
+                onBlur={() => setIsAmountFocused(false)}
+                placeholder="0.00"
+                placeholderTextColor="#8B839E"
+                keyboardType="decimal-pad"
+                style={styles.amountInput}
+              />
+            </View>
               </>
             )}
 
-            {/* Monthly Day Picker */}
             {frequency === 'monthly' && (
               <>
                 <Text style={styles.label}>Payday Date Each Month (1 – 31)</Text>
@@ -391,7 +433,6 @@ export function SalaryScheduleModal({
               </>
             )}
 
-            {/* Bi-Monthly Fixed Notice (15th & 30th only) */}
             {frequency === 'bi_monthly' && (
               <View style={styles.biMonthlyBadge}>
                 <Text style={styles.biMonthlyText}>
@@ -400,7 +441,6 @@ export function SalaryScheduleModal({
               </View>
             )}
 
-            {/* Deposit Account */}
             <Text style={styles.label}>Deposit Into Wallet / Bank</Text>
             {wallets.length === 0 ? (
               <Text style={styles.warningText}>
@@ -432,7 +472,6 @@ export function SalaryScheduleModal({
               </ScrollView>
             )}
 
-            {/* Label / Employer Note */}
             <Text style={styles.label}>Income Label</Text>
             <TextInput
               value={employerNote}
@@ -442,7 +481,6 @@ export function SalaryScheduleModal({
               style={styles.input}
             />
 
-            {/* Next Scheduled Payday Preview */}
             <View style={styles.previewBox}>
               <CalendarClock size={16} color="#392F5A" />
               <Text style={styles.previewText}>
@@ -450,21 +488,24 @@ export function SalaryScheduleModal({
               </Text>
             </View>
 
-            {/* Primary Save Button */}
             <Pressable
               disabled={wallets.length === 0 || effectivePhpAmount <= 0}
               style={[
                 styles.submitBtn,
+                tourActive && styles.submitBtnTourHighlight,
                 (wallets.length === 0 || effectivePhpAmount <= 0) && { opacity: 0.5 },
               ]}
               onPress={handleSave}
             >
               <CheckCircle2 size={17} color="#FFF8F0" />
-              <Text style={styles.submitText}>Save Auto-Salary Schedule</Text>
+              <Text style={styles.submitText}>
+                {tourActive
+                  ? 'Save Auto-Salary Schedule (Next Step →)'
+                  : 'Save Auto-Salary Schedule'}
+              </Text>
             </Pressable>
 
-            {/* Secondary Actions */}
-            {wallets.length > 0 && effectivePhpAmount > 0 && (
+            {!tourActive && wallets.length > 0 && effectivePhpAmount > 0 && (
               <View style={styles.secondaryActionsRow}>
                 <Pressable style={styles.creditNowBtn} onPress={handleTestCredit}>
                   <Play size={14} color="#392F5A" />
@@ -522,6 +563,20 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '800', color: '#FFF8F0' },
   closeBtn: { padding: 6, borderRadius: 999, backgroundColor: 'rgba(255, 248, 240, 0.16)' },
   body: { padding: 20 },
+  samplePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F4D06F',
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  samplePillText: { fontSize: 12, fontWeight: '800', color: '#392F5A' },
   helperBanner: {
     fontSize: 12,
     color: '#392F5A',
@@ -680,6 +735,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FF8811',
     paddingVertical: 14,
     borderRadius: 14,
+  },
+  submitBtnTourHighlight: {
+    borderWidth: 3,
+    borderColor: '#392F5A',
   },
   submitText: { color: '#FFF8F0', fontSize: 14, fontWeight: '800' },
   secondaryActionsRow: {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,7 @@ import {
 import { ArrowDownLeft, ArrowUpRight, Sparkles, X } from 'lucide-react-native';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/mockData';
 import { Transaction, TransactionType, Wallet } from '../types/finance';
+import { HorizontalChipScroller } from './HorizontalChipScroller';
 import { ModalTourBanner } from './InteractiveTourOverlay';
 
 interface Props {
@@ -37,6 +39,8 @@ export function AddTransactionModal({
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [note, setNote] = useState('');
+  const [isAmountFocused, setIsAmountFocused] = useState(false);
+  const [isNoteFocused, setIsNoteFocused] = useState(false);
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
@@ -52,7 +56,7 @@ export function AddTransactionModal({
       type,
       amount: parsedAmount,
       category,
-      note: note.trim() || (tourActive ? 'Mermaid Cafe Coffee' : category),
+      note: note.trim() || (tourActive ? 'Iced Americano' : category),
     });
 
     setAmount('');
@@ -120,13 +124,22 @@ export function AddTransactionModal({
               </Pressable>
             </View>
 
-            {/* Amount Input */}
-            <Text style={styles.label}>Amount (PHP)</Text>
-            <View style={styles.amountBox}>
+            {/* Amount Input with Unified Outer Focus Glow (No Inner Box Outline) */}
+            <Text style={[styles.label, isAmountFocused && styles.labelFocused]}>
+              Amount (PHP) {isAmountFocused ? '• Typing...' : ''}
+            </Text>
+            <View
+              style={[
+                styles.amountBox,
+                isAmountFocused && styles.amountBoxFocused,
+              ]}
+            >
               <Text style={styles.currencyPrefix}>₱</Text>
               <TextInput
                 value={amount}
                 onChangeText={setAmount}
+                onFocus={() => setIsAmountFocused(true)}
+                onBlur={() => setIsAmountFocused(false)}
                 placeholder="0.00"
                 placeholderTextColor="#8B839E"
                 keyboardType="decimal-pad"
@@ -136,7 +149,7 @@ export function AddTransactionModal({
 
             {/* Account / Wallet Selector */}
             <Text style={styles.label}>Account / Wallet</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+            <HorizontalChipScroller>
               {wallets.map((w) => {
                 const selected = w.id === walletId;
                 return (
@@ -154,7 +167,7 @@ export function AddTransactionModal({
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </HorizontalChipScroller>
 
             {/* Category */}
             <Text style={styles.label}>Category</Text>
@@ -174,13 +187,17 @@ export function AddTransactionModal({
             </View>
 
             {/* Note */}
-            <Text style={styles.label}>Note (Optional)</Text>
+            <Text style={[styles.label, isNoteFocused && styles.labelFocused]}>
+              Note (Optional)
+            </Text>
             <TextInput
               value={note}
               onChangeText={setNote}
+              onFocus={() => setIsNoteFocused(true)}
+              onBlur={() => setIsNoteFocused(false)}
               placeholder="e.g., Grab ride, Shopee checkout, Freelance payout..."
               placeholderTextColor="#8B839E"
-              style={styles.noteInput}
+              style={[styles.noteInput, isNoteFocused && styles.noteInputFocused]}
             />
 
             <Pressable
@@ -258,6 +275,7 @@ const styles = StyleSheet.create({
   typeIncomeActive: { backgroundColor: '#9DD9D2', borderColor: '#392F5A' },
   typeText: { fontSize: 13, fontWeight: '700', color: '#392F5A' },
   label: { fontSize: 12, fontWeight: '700', color: '#392F5A', marginBottom: 6, marginTop: 10 },
+  labelFocused: { color: '#E06D00' },
   amountBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -267,9 +285,37 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
   },
+  amountBoxFocused: {
+    borderColor: '#FF8811',
+    backgroundColor: '#FFFDF9',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#FF8811',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 3 },
+      web: { boxShadow: '0 0 0 3px rgba(255, 136, 17, 0.25)' } as any,
+    }),
+  },
   currencyPrefix: { fontSize: 24, fontWeight: '900', color: '#FF8811', marginRight: 6 },
-  amountInput: { flex: 1, fontSize: 26, fontWeight: '900', color: '#392F5A', paddingVertical: 10 },
-  chipScroll: { flexDirection: 'row', marginBottom: 4 },
+  amountInput: {
+    flex: 1,
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#392F5A',
+    paddingVertical: 10,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    ...Platform.select({
+      web: {
+        outlineStyle: 'none',
+        outlineWidth: 0,
+        boxShadow: 'none',
+      } as any,
+    }),
+  },
   walletChip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -301,6 +347,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#392F5A',
     backgroundColor: '#FFFFFF',
+    ...Platform.select({
+      web: {
+        outlineStyle: 'none',
+        outlineWidth: 0,
+      } as any,
+    }),
+  },
+  noteInputFocused: {
+    borderColor: '#FF8811',
+    backgroundColor: '#FFFDF9',
+    ...Platform.select({
+      web: { boxShadow: '0 0 0 3px rgba(255, 136, 17, 0.22)' } as any,
+    }),
   },
   submitBtn: {
     marginTop: 20,

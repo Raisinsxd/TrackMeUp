@@ -61,31 +61,54 @@ export const INTERACTIVE_TOUR_STEPS: TourStepConfig[] = [
   {
     id: 'complete_add_wallet',
     stepNumber: '03',
-    targetLabel: 'Create Wallet Button',
-    title: 'Fill Out & Create Your Wallet',
+    targetLabel: 'Custom Color Wheel & Create Wallet',
+    title: 'Customize Card Color & Create Wallet',
     instructionMobile:
-      'Type an Account Name (e.g., CIMB), enter a Starting Balance, then tap "Create Wallet".',
+      'Enter an Account Name, try the 5th Pipette Color Wheel or #HEX picker, then tap "Create Wallet".',
     instructionWeb:
-      'Enter an Account Name (e.g., CIMB), Starting Balance, and click "Create Wallet".',
-    completedFeedback: 'New wallet added!',
+      'Enter an Account Name, test the 5th Pipette Color Wheel or #HEX picker, and click "Create Wallet".',
+    completedFeedback: 'Custom wallet created!',
+    isModalStep: true,
+  },
+  {
+    id: 'open_salary_schedule',
+    stepNumber: '04',
+    targetLabel: 'Employed? Auto-Salary',
+    title: 'Automate Employed Salary Income',
+    instructionMobile:
+      'Tap the spotlighted "Employed? Auto-Salary" button to schedule automatic Monthly, Bi-Monthly, or Hourly payouts.',
+    instructionWeb:
+      'Click the spotlighted "Employed? Auto-Salary" button to schedule Monthly, Bi-Monthly, or Hourly payouts.',
+    completedFeedback: 'Opening salary scheduler...',
+  },
+  {
+    id: 'complete_salary_schedule',
+    stepNumber: '05',
+    targetLabel: 'Save Auto-Salary Schedule',
+    title: 'Set Monthly, Bi-Monthly, or Hourly Pay',
+    instructionMobile:
+      'Choose Monthly, Bi-Monthly (15th & 30th), or Per Hour (International), enter your pay, and tap "Save Auto-Salary Schedule".',
+    instructionWeb:
+      'Choose Monthly, Bi-Monthly (15th & 30th), or Per Hour (International), enter your pay, and click "Save Auto-Salary Schedule".',
+    completedFeedback: 'Auto-Salary schedule configured!',
     isModalStep: true,
   },
   {
     id: 'open_log_entry',
-    stepNumber: '04',
+    stepNumber: '06',
     targetLabel: '+ Log Entry',
     title: 'Open the Transaction Logger',
     instructionMobile:
-      'Tap the spotlighted "+ Log Entry" button in the top bar to record an expense or income.',
+      'Tap the spotlighted "+ Log Entry" button in the top bar to record a manual expense or income.',
     instructionWeb:
-      'Click the spotlighted "+ Log Entry" button in the top bar to record an expense or income.',
+      'Click the spotlighted "+ Log Entry" button in the top bar to record a manual expense or income.',
     completedFeedback: 'Opening transaction form...',
   },
   {
     id: 'complete_log_entry',
-    stepNumber: '05',
+    stepNumber: '07',
     targetLabel: 'Save Entry Button',
-    title: 'Log Your First Transaction',
+    title: 'Log a Manual Transaction',
     instructionMobile:
       'Choose Expense or Income, enter an Amount, select a Wallet, and tap "Save Entry".',
     instructionWeb:
@@ -95,7 +118,7 @@ export const INTERACTIVE_TOUR_STEPS: TourStepConfig[] = [
   },
   {
     id: 'filter_wallet',
-    stepNumber: '06',
+    stepNumber: '08',
     targetLabel: 'GCash Wallet Card',
     title: 'Filter Analytics by Account',
     instructionMobile:
@@ -106,7 +129,7 @@ export const INTERACTIVE_TOUR_STEPS: TourStepConfig[] = [
   },
   {
     id: 'inspect_analytics',
-    stepNumber: '07',
+    stepNumber: '09',
     targetLabel: 'Filtered Analytics Below',
     title: 'View Filtered Cash Flow & Breakdown',
     instructionMobile:
@@ -118,13 +141,13 @@ export const INTERACTIVE_TOUR_STEPS: TourStepConfig[] = [
   },
   {
     id: 'reset_filter',
-    stepNumber: '08',
+    stepNumber: '10',
     targetLabel: 'Show All Button',
     title: 'Reset to Full Portfolio View',
     instructionMobile:
-      'Tap the spotlighted "Show All" button to return to your combined portfolio view.',
+      'Tap the spotlighted "Show All" button to finish the tour and start on your clean empty dashboard.',
     instructionWeb:
-      'Click the spotlighted "Show All" button to return to your combined portfolio view.',
+      'Click the spotlighted "Show All" button to finish the tour and start on your clean empty dashboard.',
     completedFeedback: 'Tour complete!',
   },
 ];
@@ -169,7 +192,6 @@ export function InteractiveTourOverlay({
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {/* 4-Panel Dimming Backdrop (never blocks if hole is still measuring) */}
       {hole ? (
         <>
           <View
@@ -227,7 +249,6 @@ export function InteractiveTourOverlay({
         </>
       ) : null}
 
-      {/* Floating Coach Card */}
       <View
         pointerEvents="box-none"
         style={[
@@ -259,7 +280,7 @@ export function InteractiveTourOverlay({
             <View style={styles.badge}>
               <Sparkles size={13} color="#392F5A" />
               <Text style={styles.badgeText}>
-                STEP {step.stepNumber} OF 0{INTERACTIVE_TOUR_STEPS.length} • FOCUS MODE
+                STEP {step.stepNumber} OF {String(INTERACTIVE_TOUR_STEPS.length).padStart(2, '0')} • FOCUS MODE
               </Text>
             </View>
 
@@ -329,7 +350,7 @@ export function ModalTourBanner({ stepIndex, onExitTour }: ModalBannerProps) {
         <View style={styles.badge}>
           <Sparkles size={12} color="#392F5A" />
           <Text style={styles.badgeText}>
-            STEP {step.stepNumber} OF 0{INTERACTIVE_TOUR_STEPS.length} • CONTINUE HERE
+            STEP {step.stepNumber} OF {String(INTERACTIVE_TOUR_STEPS.length).padStart(2, '0')} • CONTINUE HERE
           </Text>
         </View>
         <Pressable onPress={onExitTour} style={styles.modalExitPill}>
@@ -395,7 +416,7 @@ const styles = StyleSheet.create({
   },
   progressRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
     marginBottom: 12,
   },
   progressDot: {

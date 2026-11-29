@@ -40,7 +40,7 @@ const CATEGORIES: { key: WalletCategory; label: string }[] = [
 
 const WHEEL_SIZE = 164;
 const WHEEL_RADIUS = WHEEL_SIZE / 2;
-const WHEEL_SEGMENTS = 72; // 5-degree wedges for a smooth full-spectrum wheel
+const WHEEL_SEGMENTS = 72;
 
 function hslToHex(h: number, s: number, l: number): string {
   const sNorm = s / 100;
@@ -97,7 +97,6 @@ function normalizeHex(raw: string): string | null {
   return null;
 }
 
-/** Builds SVG wedge path for each hue slice around the color wheel */
 function createWedgePath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
   const startRad = (startDeg * Math.PI) / 180;
   const endRad = (endDeg * Math.PI) / 180;
@@ -121,14 +120,12 @@ export function AddWalletModal({
   const [balance, setBalance] = useState('');
   const [hint, setHint] = useState('');
 
-  // Preset index 0..3 or 'custom' for the 5th swatch
   const [selectedPresetIdx, setSelectedPresetIdx] = useState<number | 'custom'>(1);
   const [customHue, setCustomHue] = useState(212);
   const [customSat, setCustomSat] = useState(90);
   const [customLightness, setCustomLightness] = useState(50);
   const [customHexInput, setCustomHexInput] = useState('#0B79F4');
 
-  // Keep latest values in refs so PanResponders never read stale state
   const hueRef = useRef(customHue);
   const satRef = useRef(customSat);
   const lightRef = useRef(customLightness);
@@ -184,7 +181,6 @@ export function AddWalletModal({
   const updateBrightnessFromTouch = (locationX: number) => {
     const barW = Math.max(1, brightnessBarWidthRef.current);
     const ratio = Math.max(0, Math.min(1, locationX / barW));
-    // Map 0..1 across lightness range 20% (deep) to 85% (pastel/bright)
     const nextLight = Math.round(20 + ratio * 65);
     setCustomLightness(nextLight);
     setCustomHexInput(hslToHex(hueRef.current, satRef.current, nextLight));
@@ -234,14 +230,17 @@ export function AddWalletModal({
     setCategory('digital_bank');
     setBalance('5000');
     setHint('5.0% p.a.');
+    setSelectedPresetIdx('custom');
+    setCustomHue(212);
+    setCustomSat(90);
+    setCustomLightness(50);
+    setCustomHexInput('#0B79F4');
   };
 
-  // Precompute the 72 wheel wedges once
   const wheelWedges = useMemo(() => {
     const step = 360 / WHEEL_SEGMENTS;
     return Array.from({ length: WHEEL_SEGMENTS }, (_, i) => {
       const startDeg = i * step;
-      // Slight 0.6deg overlap prevents sub-pixel hairline seams between wedges
       const endDeg = startDeg + step + 0.6;
       return {
         key: i,
@@ -251,7 +250,6 @@ export function AddWalletModal({
     });
   }, []);
 
-  // Compute reticle thumb X/Y position on the wheel
   const thumbPos = useMemo(() => {
     const rad = (customHue * Math.PI) / 180;
     const r = (customSat / 100) * (WHEEL_RADIUS - 10);
@@ -285,7 +283,7 @@ export function AddWalletModal({
                 <Pressable onPress={fillTourSample} style={styles.samplePill}>
                   <Sparkles size={14} color="#392F5A" />
                   <Text style={styles.samplePillText}>
-                    Tap to Auto-Fill Sample (CIMB • ₱5,000)
+                    Tap to Auto-Fill Sample + Open Color Wheel
                   </Text>
                 </Pressable>
               </>
@@ -334,7 +332,9 @@ export function AddWalletModal({
               style={styles.input}
             />
 
-            <Text style={styles.label}>Card Color</Text>
+            <Text style={styles.label}>
+              Card Color {tourActive ? '(Tap 5th Pipette for Custom Wheel)' : ''}
+            </Text>
             <View style={styles.colorRow}>
               {PRESET_COLORS.map((c, idx) => (
                 <Pressable
@@ -357,6 +357,7 @@ export function AddWalletModal({
                     backgroundColor: isCustomActive ? resolvedColor.color : '#FFFFFF',
                   },
                   isCustomActive && styles.colorDotSelected,
+                  tourActive && !isCustomActive && styles.tourCustomHighlight,
                 ]}
               >
                 <Pipette
@@ -366,7 +367,6 @@ export function AddWalletModal({
               </Pressable>
             </View>
 
-            {/* Expandable Touch Color Wheel Drawer (Mobile & Web) */}
             {isCustomActive && (
               <View style={styles.pickerBox}>
                 <View style={styles.pickerTopRow}>
@@ -388,7 +388,7 @@ export function AddWalletModal({
                           { backgroundColor: resolvedColor.color },
                         ]}
                       >
-                        {/* @ts-ignore - HTML input supported on react-native-web */}
+                        {/* @ts-ignore */}
                         <input
                           type="color"
                           title="Click to open OS color picker"
@@ -426,7 +426,6 @@ export function AddWalletModal({
                     : 'Drag your finger anywhere on the color wheel below, or type any #HEX code.'}
                 </Text>
 
-                {/* Interactive Circular HSL Color Wheel */}
                 <View style={styles.wheelCenterWrap}>
                   <View
                     {...wheelPanResponder.panHandlers}
@@ -444,7 +443,6 @@ export function AddWalletModal({
                         <Path key={w.key} d={w.d} fill={w.fill} />
                       ))}
 
-                      {/* Radial white saturation fade toward center */}
                       <Circle
                         cx={WHEEL_RADIUS}
                         cy={WHEEL_RADIUS}
@@ -453,7 +451,6 @@ export function AddWalletModal({
                       />
                     </Svg>
 
-                    {/* Draggable Selection Reticle */}
                     <View
                       pointerEvents="none"
                       style={[
@@ -468,7 +465,6 @@ export function AddWalletModal({
                   </View>
                 </View>
 
-                {/* Draggable Brightness / Shade Bar */}
                 <View style={styles.brightnessHeader}>
                   <Text style={styles.pickerSubLabel}>Brightness / Shade</Text>
                   <Text style={styles.pickerSubValue}>{customLightness}%</Text>
@@ -598,6 +594,11 @@ const styles = StyleSheet.create({
     borderColor: '#392F5A',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  tourCustomHighlight: {
+    borderWidth: 2.5,
+    borderStyle: 'solid',
+    borderColor: '#FF8811',
   },
   colorDotSelected: {
     borderWidth: 3,

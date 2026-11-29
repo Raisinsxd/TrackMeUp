@@ -82,6 +82,7 @@ function MainDashboard() {
   // Refs for dashboard spotlight targets
   const eyeBtnRef = useRef<View>(null);
   const addWalletBtnRef = useRef<View>(null);
+  const salaryBtnRef = useRef<View>(null);
   const logEntryBtnRef = useRef<View>(null);
   const firstWalletCardRef = useRef<View>(null);
   const analyticsFocusRef = useRef<View>(null);
@@ -154,6 +155,8 @@ function MainDashboard() {
   const resetToEmptyDashboard = () => {
     setWallets([]);
     setTransactions([]);
+    setSalarySchedule(null);
+    lastCreditedDateRef.current = null;
     setSelectedWalletId('ALL');
     setHideBalances(false);
   };
@@ -178,6 +181,7 @@ function MainDashboard() {
     setWelcomeVisible(false);
     setWallets(INITIAL_WALLETS);
     setTransactions(INITIAL_TRANSACTIONS);
+    setSalarySchedule(null);
     setSelectedWalletId('ALL');
     setHideBalances(false);
     setTourStepIndex(0);
@@ -196,6 +200,7 @@ function MainDashboard() {
     const refMap: Record<string, React.RefObject<View | null>> = {
       privacy_toggle: eyeBtnRef,
       open_add_wallet: addWalletBtnRef,
+      open_salary_schedule: salaryBtnRef,
       open_log_entry: logEntryBtnRef,
       filter_wallet: firstWalletCardRef,
       inspect_analytics: analyticsFocusRef,
@@ -215,7 +220,9 @@ function MainDashboard() {
   useEffect(() => {
     if (!tourActive) return;
     const delay =
-      currentTourStepId === 'open_log_entry' || currentTourStepId === 'filter_wallet'
+      currentTourStepId === 'open_salary_schedule' ||
+      currentTourStepId === 'open_log_entry' ||
+      currentTourStepId === 'filter_wallet'
         ? 340
         : 120;
     const timer = setTimeout(measureCurrentTarget, delay);
@@ -227,6 +234,7 @@ function MainDashboard() {
     height,
     selectedWalletId,
     walletModalVisible,
+    salaryModalVisible,
     txModalVisible,
     currentTourStepId,
     measureCurrentTarget,
@@ -522,6 +530,7 @@ function MainDashboard() {
 
               {salarySchedule?.enabled && (
                 <Pressable
+                  disabled={tourActive}
                   onPress={() => setSalaryModalVisible(true)}
                   style={styles.activeSalaryPill}
                 >
@@ -570,22 +579,28 @@ function MainDashboard() {
                   <Text style={styles.captureBtnPrimaryText}>Add Income / Expense</Text>
                 </Pressable>
 
-                <Pressable
-                  disabled={tourActive}
-                  style={styles.captureBtnSalary}
-                  onPress={() => {
-                    if (wallets.length === 0) {
-                      setBannerNotice('Add a payroll wallet first before setting up Auto-Salary.');
-                      return;
-                    }
-                    setSalaryModalVisible(true);
-                  }}
-                >
-                  <Briefcase size={16} color="#392F5A" />
-                  <Text style={styles.captureBtnText}>
-                    {salarySchedule?.enabled ? 'Edit Auto-Salary' : 'Employed? Auto-Salary'}
-                  </Text>
-                </Pressable>
+                <View ref={salaryBtnRef} collapsable={false}>
+                  <Pressable
+                    disabled={isDisabledByTour('open_salary_schedule')}
+                    style={styles.captureBtnSalary}
+                    onPress={() => {
+                      if (wallets.length === 0) {
+                        setBannerNotice('Add a payroll wallet first before setting up Auto-Salary.');
+                        return;
+                      }
+                      modalHandledRef.current = false;
+                      setSalaryModalVisible(true);
+                      if (tourActive && currentTourStepId === 'open_salary_schedule') {
+                        advanceTourStep();
+                      }
+                    }}
+                  >
+                    <Briefcase size={16} color="#392F5A" />
+                    <Text style={styles.captureBtnText}>
+                      {salarySchedule?.enabled ? 'Edit Auto-Salary' : 'Employed? Auto-Salary'}
+                    </Text>
+                  </Pressable>
+                </View>
 
                 <Pressable
                   disabled={tourActive}
@@ -927,13 +942,35 @@ function MainDashboard() {
         visible={salaryModalVisible}
         wallets={wallets}
         schedule={salarySchedule}
-        onClose={() => setSalaryModalVisible(false)}
+        tourActive={tourActive && currentTourStepId === 'complete_salary_schedule'}
+        tourStepIndex={tourStepIndex}
+        onExitTour={finishAndClearTour}
+        onClose={() => {
+          setSalaryModalVisible(false);
+          if (
+            tourActive &&
+            currentTourStepId === 'complete_salary_schedule' &&
+            !modalHandledRef.current
+          ) {
+            modalHandledRef.current = true;
+            advanceTourStep();
+          }
+        }}
         onSaveSchedule={(next) => {
           lastCreditedDateRef.current = null;
           setSalarySchedule(next);
-          setBannerNotice(
-            `Auto-Salary saved! ₱${next.amount.toLocaleString('en-PH')} scheduled for ${next.nextPaydayISO}.`
-          );
+          if (
+            tourActive &&
+            currentTourStepId === 'complete_salary_schedule' &&
+            !modalHandledRef.current
+          ) {
+            modalHandledRef.current = true;
+            advanceTourStep();
+          } else if (!tourActive) {
+            setBannerNotice(
+              `Auto-Salary saved! ₱${next.amount.toLocaleString('en-PH')} scheduled for ${next.nextPaydayISO}.`
+            );
+          }
         }}
         onDisableSchedule={() => {
           setSalarySchedule(null);
