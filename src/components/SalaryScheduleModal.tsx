@@ -13,6 +13,7 @@ import {
   Briefcase,
   CalendarClock,
   CheckCircle2,
+  Globe,
   Play,
   Trash2,
   X,
@@ -53,8 +54,7 @@ export function addDaysISO(baseISO: string, daysToAdd: number): string {
 export function computeNextPaydayISO(
   frequency: SalaryFrequency,
   dayOfMonth: number,
-  semiMonthlyPair: '15_30' | '5_20',
-  anchorOrFromISO?: string,
+  hourlyAnchorISO?: string,
   advancePastToday = false
 ): string {
   const now = new Date();
@@ -84,27 +84,27 @@ export function computeNextPaydayISO(
     return formatISO(new Date(year, month + 1, Math.min(safeDay, maxNextMonth)));
   }
 
-  if (frequency === 'semi_monthly') {
-    const [firstDay, secondDay] = semiMonthlyPair === '5_20' ? [5, 20] : [15, 30];
+  if (frequency === 'bi_monthly') {
+    // Strictly 15th & 30th (or last day of Feb)
     const maxThisMonth = new Date(year, month + 1, 0).getDate();
-    const d1 = Math.min(firstDay, maxThisMonth);
-    const d2 = Math.min(secondDay, maxThisMonth);
+    const d1 = Math.min(15, maxThisMonth);
+    const d2 = Math.min(30, maxThisMonth);
 
     if (currentDay <= d1) return formatISO(new Date(year, month, d1));
     if (currentDay <= d2) return formatISO(new Date(year, month, d2));
 
     const maxNextMonth = new Date(year, month + 2, 0).getDate();
-    return formatISO(new Date(year, month + 1, Math.min(firstDay, maxNextMonth)));
+    return formatISO(new Date(year, month + 1, Math.min(15, maxNextMonth)));
   }
 
-  // Bi-weekly
+  // Per Hour (International): scheduled payout date (defaults to +14 days if rolling forward)
   if (advancePastToday) {
     return addDaysISO(getTodayISO(), 14);
   }
-  if (anchorOrFromISO && /^\d{4}-\d{2}-\d{2}$/.test(anchorOrFromISO)) {
-    return anchorOrFromISO;
+  if (hourlyAnchorISO && /^\d{4}-\d{2}-\d{2}$/.test(hourlyAnchorISO)) {
+    return hourlyAnchorISO;
   }
-  return addDaysISO(getTodayISO(), 14);
+  return addDaysISO(getTodayISO(), 7);
 }
 
 export function SalaryScheduleModal({
@@ -118,11 +118,16 @@ export function SalaryScheduleModal({
 }: Props) {
   const [amount, setAmount] = useState('');
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
-  const [frequency, setFrequency] = useState<SalaryFrequency>('semi_monthly');
+  const [frequency, setFrequency] = useState<SalaryFrequency>('bi_monthly');
   const [dayOfMonth, setDayOfMonth] = useState('30');
-  const [semiMonthlyPair, setSemiMonthlyPair] = useState<'15_30' | '5_20'>('15_30');
-  const [biWeeklyDate, setBiWeeklyDate] = useState(getTodayISO());
-  const [employerNote, setEmployerNote] = useState('Monthly Salary');
+
+  // Hourly (International) state
+  const [hourlyRate, setHourlyRate] = useState('');
+  const [hoursWorked, setHoursWorked] = useState('40');
+  const [exchangeRate, setExchangeRate] = useState('58.50');
+  const [hourlyPayoutDate, setHourlyPayoutDate] = useState(getTodayISO());
+
+  const [employerNote, setEmployerNote] = useState('Salary Credit');
 
   useEffect(() => {
     if (!visible) return;
@@ -131,38 +136,52 @@ export function SalaryScheduleModal({
       setWalletId(schedule.walletId || wallets[0]?.id || '');
       setFrequency(schedule.frequency);
       setDayOfMonth(String(schedule.dayOfMonth || 30));
-      setSemiMonthlyPair(schedule.semiMonthlyPair || '15_30');
-      setBiWeeklyDate(schedule.nextPaydayISO || getTodayISO());
+      setHourlyRate(schedule.hourlyRate ? String(schedule.hourlyRate) : '');
+      setHoursWorked(schedule.hoursWorked ? String(schedule.hoursWorked) : '40');
+      setExchangeRate(schedule.exchangeRateToPhp ? String(schedule.exchangeRateToPhp) : '58.50');
+      setHourlyPayoutDate(schedule.nextPaydayISO || getTodayISO());
       setEmployerNote(schedule.employerNote || 'Salary Credit');
     } else {
       setWalletId(wallets[0]?.id ?? '');
-      setBiWeeklyDate(getTodayISO());
+      setHourlyPayoutDate(getTodayISO());
     }
   }, [visible, schedule, wallets]);
 
   const parsedDay = Math.min(31, Math.max(1, parseInt(dayOfMonth, 10) || 30));
 
+  const computedHourlyPhp = (() => {
+    const rate = parseFloat(hourlyRate) || 0;
+    const hrs = parseFloat(hoursWorked) || 0;
+    const fx = parseFloat(exchangeRate) || 1;
+    return Math.round(rate * hrs * fx * 100) / 100;
+  })();
+
+  const effectivePhpAmount =
+    frequency === 'hourly' ? computedHourlyPhp : parseFloat(amount) || 0;
+
   const previewNextDate = computeNextPaydayISO(
     frequency,
     parsedDay,
-    semiMonthlyPair,
-    biWeeklyDate,
+    hourlyPayoutDate,
     false
   );
 
   const buildPayload = (): SalarySchedule | null => {
-    const parsedAmount = parseFloat(amount);
-    if (!parsedAmount || parsedAmount <= 0 || !walletId) return null;
+    if (effectivePhpAmount <= 0 || !walletId) return null;
 
     return {
       enabled: true,
-      amount: parsedAmount,
+      amount: effectivePhpAmount,
       walletId,
       frequency,
       dayOfMonth: parsedDay,
-      semiMonthlyPair,
+      hourlyRate: frequency === 'hourly' ? parseFloat(hourlyRate) || 0 : undefined,
+      hoursWorked: frequency === 'hourly' ? parseFloat(hoursWorked) || 0 : undefined,
+      exchangeRateToPhp: frequency === 'hourly' ? parseFloat(exchangeRate) || 1 : undefined,
       nextPaydayISO: previewNextDate,
-      employerNote: employerNote.trim() || 'Auto-Salary Credit',
+      employerNote:
+        employerNote.trim() ||
+        (frequency === 'hourly' ? 'International Hourly Payout' : 'Auto-Salary Credit'),
     };
   };
 
@@ -176,11 +195,9 @@ export function SalaryScheduleModal({
   const handleTestCredit = () => {
     const payload = buildPayload();
     if (!payload) return;
-    // Advance nextPaydayISO past today so it doesn't double-credit immediately
     const futureNextISO = computeNextPaydayISO(
       payload.frequency,
       payload.dayOfMonth,
-      payload.semiMonthlyPair,
       payload.nextPaydayISO,
       true
     );
@@ -205,22 +222,185 @@ export function SalaryScheduleModal({
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
             <Text style={styles.helperBanner}>
-              Automatically adds your net salary as Income on your chosen payday schedule.
+              Automatically logs your salary as Income on your selected payroll schedule.
             </Text>
 
-            <Text style={styles.label}>Net Pay Per Payout (PHP)</Text>
-            <View style={styles.amountBox}>
-              <Text style={styles.currencyPrefix}>₱</Text>
-              <TextInput
-                value={amount}
-                onChangeText={setAmount}
-                placeholder="0.00"
-                placeholderTextColor="#8B839E"
-                keyboardType="decimal-pad"
-                style={styles.amountInput}
-              />
+            {/* Pay Frequency Selector: Monthly, Bi-Monthly (15th & 30th), or Per Hour */}
+            <Text style={styles.label}>Pay Schedule Type</Text>
+            <View style={styles.freqRow}>
+              <Pressable
+                onPress={() => setFrequency('monthly')}
+                style={[styles.freqChip, frequency === 'monthly' && styles.freqChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.freqChipText,
+                    frequency === 'monthly' && styles.freqChipTextActive,
+                  ]}
+                >
+                  Monthly
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setFrequency('bi_monthly')}
+                style={[
+                  styles.freqChip,
+                  frequency === 'bi_monthly' && styles.freqChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.freqChipText,
+                    frequency === 'bi_monthly' && styles.freqChipTextActive,
+                  ]}
+                >
+                  Bi-Monthly
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setFrequency('hourly')}
+                style={[styles.freqChip, frequency === 'hourly' && styles.freqChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.freqChipText,
+                    frequency === 'hourly' && styles.freqChipTextActive,
+                  ]}
+                >
+                  Per Hour
+                </Text>
+              </Pressable>
             </View>
 
+            {/* Amount Input (Monthly / Bi-Monthly) OR International Hourly Calculator */}
+            {frequency === 'hourly' ? (
+              <View style={styles.hourlyBox}>
+                <View style={styles.hourlyHeaderRow}>
+                  <Globe size={15} color="#392F5A" />
+                  <Text style={styles.hourlyHeaderTitle}>
+                    International / Remote Hourly Rate
+                  </Text>
+                </View>
+
+                <View style={styles.hourlyGrid}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.subLabel}>Hourly Rate</Text>
+                    <TextInput
+                      value={hourlyRate}
+                      onChangeText={setHourlyRate}
+                      placeholder="15.00"
+                      placeholderTextColor="#8B839E"
+                      keyboardType="decimal-pad"
+                      style={styles.compactInput}
+                    />
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.subLabel}>Hours / Payout</Text>
+                    <TextInput
+                      value={hoursWorked}
+                      onChangeText={setHoursWorked}
+                      placeholder="40"
+                      placeholderTextColor="#8B839E"
+                      keyboardType="decimal-pad"
+                      style={styles.compactInput}
+                    />
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.subLabel}>FX to PHP (1=PHP)</Text>
+                    <TextInput
+                      value={exchangeRate}
+                      onChangeText={setExchangeRate}
+                      placeholder="58.50"
+                      placeholderTextColor="#8B839E"
+                      keyboardType="decimal-pad"
+                      style={styles.compactInput}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.computedPhpRow}>
+                  <Text style={styles.computedPhpLabel}>Calculated Payout (PHP):</Text>
+                  <Text style={styles.computedPhpVal}>
+                    ₱{computedHourlyPhp.toLocaleString('en-PH', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </Text>
+                </View>
+
+                <Text style={styles.subLabel}>Next Payout Date (YYYY-MM-DD)</Text>
+                <TextInput
+                  value={hourlyPayoutDate}
+                  onChangeText={setHourlyPayoutDate}
+                  placeholder="2026-12-05"
+                  placeholderTextColor="#8B839E"
+                  style={styles.compactInput}
+                />
+              </View>
+            ) : (
+              <>
+                <Text style={styles.label}>Net Pay Per Payout (PHP)</Text>
+                <View style={styles.amountBox}>
+                  <Text style={styles.currencyPrefix}>₱</Text>
+                  <TextInput
+                    value={amount}
+                    onChangeText={setAmount}
+                    placeholder="0.00"
+                    placeholderTextColor="#8B839E"
+                    keyboardType="decimal-pad"
+                    style={styles.amountInput}
+                  />
+                </View>
+              </>
+            )}
+
+            {/* Monthly Day Picker */}
+            {frequency === 'monthly' && (
+              <>
+                <Text style={styles.label}>Payday Date Each Month (1 – 31)</Text>
+                <View style={styles.presetRow}>
+                  {['1', '15', '25', '30'].map((d) => (
+                    <Pressable
+                      key={d}
+                      onPress={() => setDayOfMonth(d)}
+                      style={[styles.dayPill, dayOfMonth === d && styles.dayPillActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.dayPillText,
+                          dayOfMonth === d && styles.dayPillTextActive,
+                        ]}
+                      >
+                        {d}th
+                      </Text>
+                    </Pressable>
+                  ))}
+                  <TextInput
+                    value={dayOfMonth}
+                    onChangeText={(t) => setDayOfMonth(t.replace(/[^0-9]/g, '').slice(0, 2))}
+                    keyboardType="number-pad"
+                    placeholder="Day"
+                    placeholderTextColor="#8B839E"
+                    style={styles.dayInput}
+                  />
+                </View>
+              </>
+            )}
+
+            {/* Bi-Monthly Fixed Notice (15th & 30th only) */}
+            {frequency === 'bi_monthly' && (
+              <View style={styles.biMonthlyBadge}>
+                <Text style={styles.biMonthlyText}>
+                  Fixed Twice-a-Month Schedule: Every <Text style={{ fontWeight: '900' }}>15th & 30th</Text> of the month.
+                </Text>
+              </View>
+            )}
+
+            {/* Deposit Account */}
             <Text style={styles.label}>Deposit Into Wallet / Bank</Text>
             {wallets.length === 0 ? (
               <Text style={styles.warningText}>
@@ -252,151 +432,17 @@ export function SalaryScheduleModal({
               </ScrollView>
             )}
 
-            <Text style={styles.label}>Pay Frequency</Text>
-            <View style={styles.freqRow}>
-              <Pressable
-                onPress={() => setFrequency('monthly')}
-                style={[styles.freqChip, frequency === 'monthly' && styles.freqChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'monthly' && styles.freqChipTextActive,
-                  ]}
-                >
-                  Monthly
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setFrequency('semi_monthly')}
-                style={[
-                  styles.freqChip,
-                  frequency === 'semi_monthly' && styles.freqChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'semi_monthly' && styles.freqChipTextActive,
-                  ]}
-                >
-                  15th & 30th
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setFrequency('bi_weekly')}
-                style={[styles.freqChip, frequency === 'bi_weekly' && styles.freqChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'bi_weekly' && styles.freqChipTextActive,
-                  ]}
-                >
-                  Bi-Weekly
-                </Text>
-              </Pressable>
-            </View>
-
-            {frequency === 'monthly' && (
-              <>
-                <Text style={styles.label}>Day of Month (1 – 31)</Text>
-                <View style={styles.presetRow}>
-                  {['1', '15', '25', '30'].map((d) => (
-                    <Pressable
-                      key={d}
-                      onPress={() => setDayOfMonth(d)}
-                      style={[styles.dayPill, dayOfMonth === d && styles.dayPillActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.dayPillText,
-                          dayOfMonth === d && styles.dayPillTextActive,
-                        ]}
-                      >
-                        {d}th
-                      </Text>
-                    </Pressable>
-                  ))}
-                  <TextInput
-                    value={dayOfMonth}
-                    onChangeText={(t) => setDayOfMonth(t.replace(/[^0-9]/g, '').slice(0, 2))}
-                    keyboardType="number-pad"
-                    placeholder="Day"
-                    placeholderTextColor="#8B839E"
-                    style={styles.dayInput}
-                  />
-                </View>
-              </>
-            )}
-
-            {frequency === 'semi_monthly' && (
-              <>
-                <Text style={styles.label}>Twice-a-Month Schedule</Text>
-                <View style={styles.freqRow}>
-                  <Pressable
-                    onPress={() => setSemiMonthlyPair('15_30')}
-                    style={[
-                      styles.dayPill,
-                      { flex: 1 },
-                      semiMonthlyPair === '15_30' && styles.dayPillActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.dayPillText,
-                        semiMonthlyPair === '15_30' && styles.dayPillTextActive,
-                      ]}
-                    >
-                      Every 15th & 30th
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => setSemiMonthlyPair('5_20')}
-                    style={[
-                      styles.dayPill,
-                      { flex: 1 },
-                      semiMonthlyPair === '5_20' && styles.dayPillActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.dayPillText,
-                        semiMonthlyPair === '5_20' && styles.dayPillTextActive,
-                      ]}
-                    >
-                      Every 5th & 20th
-                    </Text>
-                  </Pressable>
-                </View>
-              </>
-            )}
-
-            {frequency === 'bi_weekly' && (
-              <>
-                <Text style={styles.label}>Next Payday Date (Every 14 Days • YYYY-MM-DD)</Text>
-                <TextInput
-                  value={biWeeklyDate}
-                  onChangeText={setBiWeeklyDate}
-                  placeholder="2026-12-04"
-                  placeholderTextColor="#8B839E"
-                  style={styles.input}
-                />
-              </>
-            )}
-
+            {/* Label / Employer Note */}
             <Text style={styles.label}>Income Label</Text>
             <TextInput
               value={employerNote}
               onChangeText={setEmployerNote}
-              placeholder="e.g., Company Payroll, Bi-Weekly Salary"
+              placeholder="e.g., Company Payroll, Client Hourly Payout"
               placeholderTextColor="#8B839E"
               style={styles.input}
             />
 
+            {/* Next Scheduled Payday Preview */}
             <View style={styles.previewBox}>
               <CalendarClock size={16} color="#392F5A" />
               <Text style={styles.previewText}>
@@ -404,16 +450,21 @@ export function SalaryScheduleModal({
               </Text>
             </View>
 
+            {/* Primary Save Button */}
             <Pressable
-              disabled={wallets.length === 0}
-              style={[styles.submitBtn, wallets.length === 0 && { opacity: 0.5 }]}
+              disabled={wallets.length === 0 || effectivePhpAmount <= 0}
+              style={[
+                styles.submitBtn,
+                (wallets.length === 0 || effectivePhpAmount <= 0) && { opacity: 0.5 },
+              ]}
               onPress={handleSave}
             >
               <CheckCircle2 size={17} color="#FFF8F0" />
               <Text style={styles.submitText}>Save Auto-Salary Schedule</Text>
             </Pressable>
 
-            {wallets.length > 0 && (
+            {/* Secondary Actions */}
+            {wallets.length > 0 && effectivePhpAmount > 0 && (
               <View style={styles.secondaryActionsRow}>
                 <Pressable style={styles.creditNowBtn} onPress={handleTestCredit}>
                   <Play size={14} color="#392F5A" />
@@ -483,7 +534,56 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   label: { fontSize: 12, fontWeight: '700', color: '#392F5A', marginTop: 12, marginBottom: 6 },
+  subLabel: { fontSize: 11, fontWeight: '700', color: '#392F5A', marginBottom: 4, marginTop: 6 },
   warningText: { fontSize: 12, color: '#E06D00', fontWeight: '700' },
+  freqRow: { flexDirection: 'row', gap: 8 },
+  freqChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E5DCCE',
+    alignItems: 'center',
+  },
+  freqChipActive: { backgroundColor: '#9DD9D2', borderColor: '#392F5A' },
+  freqChipText: { fontSize: 12, fontWeight: '700', color: '#392F5A' },
+  freqChipTextActive: { fontWeight: '900', color: '#392F5A' },
+  hourlyBox: {
+    marginTop: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    gap: 6,
+  },
+  hourlyHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hourlyHeaderTitle: { fontSize: 13, fontWeight: '900', color: '#392F5A' },
+  hourlyGrid: { flexDirection: 'row', gap: 8 },
+  compactInput: {
+    borderWidth: 1.5,
+    borderColor: '#E5DCCE',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#392F5A',
+    backgroundColor: '#FFF8F0',
+  },
+  computedPhpRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#EAF7F5',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 4,
+  },
+  computedPhpLabel: { fontSize: 12, fontWeight: '700', color: '#392F5A' },
+  computedPhpVal: { fontSize: 14, fontWeight: '900', color: '#237A70' },
   amountBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -502,30 +602,6 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     ...Platform.select({ web: { outlineStyle: 'none' } as any }),
   },
-  chipScroll: { flexDirection: 'row', marginBottom: 2 },
-  walletChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#392F5A',
-    backgroundColor: '#FFFFFF',
-    marginRight: 8,
-  },
-  walletChipText: { fontSize: 13, fontWeight: '700', color: '#392F5A' },
-  freqRow: { flexDirection: 'row', gap: 8 },
-  freqChip: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E5DCCE',
-    alignItems: 'center',
-  },
-  freqChipActive: { backgroundColor: '#9DD9D2', borderColor: '#392F5A' },
-  freqChipText: { fontSize: 12, fontWeight: '700', color: '#392F5A' },
-  freqChipTextActive: { fontWeight: '900', color: '#392F5A' },
   presetRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dayPill: {
     paddingHorizontal: 12,
@@ -552,6 +628,26 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     textAlign: 'center',
   },
+  biMonthlyBadge: {
+    marginTop: 10,
+    backgroundColor: '#F4ECE1',
+    borderWidth: 1,
+    borderColor: '#E5DCCE',
+    borderRadius: 12,
+    padding: 10,
+  },
+  biMonthlyText: { fontSize: 12, color: '#392F5A' },
+  chipScroll: { flexDirection: 'row', marginBottom: 2 },
+  walletChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#392F5A',
+    backgroundColor: '#FFFFFF',
+    marginRight: 8,
+  },
+  walletChipText: { fontSize: 13, fontWeight: '700', color: '#392F5A' },
   input: {
     borderWidth: 1.5,
     borderColor: '#E5DCCE',

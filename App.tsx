@@ -77,6 +77,7 @@ function MainDashboard() {
   const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
 
   const modalHandledRef = useRef(false);
+  const lastCreditedDateRef = useRef<string | null>(null);
 
   // Refs for dashboard spotlight targets
   const eyeBtnRef = useRef<View>(null);
@@ -96,26 +97,18 @@ function MainDashboard() {
     tourActive && currentTourStepId !== stepId;
 
   const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
+    const noteSuffix =
+      sched.frequency === 'hourly' && sched.hourlyRate && sched.hoursWorked
+        ? ` (${sched.hoursWorked}h @ ${sched.hourlyRate}/hr)`
+        : ' (Auto)';
+
     const created: Transaction = {
       id: `tx-sal-${Date.now()}`,
       walletId: sched.walletId,
       type: 'income',
       amount: sched.amount,
       category: 'Salary / Freelance',
-      note: `${sched.employerNote} (Auto)`,
-      transactedAt: 'Auto-Credited Today',
-    };
-
-   const lastCreditedDateRef = useRef<string | null>(null);
-
-  const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
-    const created: Transaction = {
-      id: `tx-sal-${Date.now()}`,
-      walletId: sched.walletId,
-      type: 'income',
-      amount: sched.amount,
-      category: 'Salary / Freelance',
-      note: `${sched.employerNote} (Auto)`,
+      note: `${sched.employerNote}${noteSuffix}`,
       transactedAt: 'Auto-Credited Today',
     };
 
@@ -147,9 +140,8 @@ function MainDashboard() {
       const nextISO = computeNextPaydayISO(
         salarySchedule.frequency,
         salarySchedule.dayOfMonth,
-        salarySchedule.semiMonthlyPair,
         salarySchedule.nextPaydayISO,
-        true // Advance strictly past today
+        true
       );
 
       setSalarySchedule((prev) => (prev ? { ...prev, nextPaydayISO: nextISO } : null));
@@ -416,7 +408,6 @@ function MainDashboard() {
           </View>
 
           <View style={styles.headerActions}>
-            {/* Compact Icon Pill on Mobile, Labeled Pill on Tablet/Desktop */}
             <Pressable
               disabled={tourActive}
               onPress={startTour}
@@ -529,7 +520,6 @@ function MainDashboard() {
 
               <Text style={styles.netWorthValue}>{formatPeso(totalNetWorth)}</Text>
 
-              {/* Active Auto-Salary Status Pill if configured */}
               {salarySchedule?.enabled && (
                 <Pressable
                   onPress={() => setSalaryModalVisible(true)}
