@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Poppins_700Bold, useFonts } from '@expo-google-fonts/poppins';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -44,6 +46,9 @@ import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { SalarySchedule, Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
+  const [fontsLoaded] = useFonts({
+    Poppins_700Bold,
+  });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isCompactPhone = width < 400;
@@ -400,12 +405,25 @@ function MainDashboard() {
       >
         <View style={styles.topBarInner}>
           <View style={styles.brandRow}>
-            <View style={styles.logoBadge}>
-              <WalletIcon size={18} color="#392F5A" />
+            <View style={styles.logoIconFrame}>
+              <Image
+                source={require('./assets/tmu.png')}
+                style={styles.logoIconImage}
+                resizeMode="contain"
+                accessibilityLabel="TrackMeUp Logo"
+              />
             </View>
             <View style={{ flexShrink: 1 }}>
-              <Text style={styles.brandName} numberOfLines={1}>
-                TrackMeUp
+              <Text
+                style={[
+                  styles.brandWordmark,
+                  fontsLoaded && { fontFamily: 'Poppins_700Bold' },
+                ]}
+                numberOfLines={1}
+              >
+                <Text style={{ color: '#FFF8F0' }}>track</Text>
+                <Text style={{ color: '#9DD9D2' }}>me</Text>
+                <Text style={{ color: '#FF8811' }}>up</Text>
               </Text>
               {isTablet && (
                 <Text style={styles.brandSub} numberOfLines={1}>
@@ -1023,17 +1041,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9, flexShrink: 1 },
-  logoBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#F4D06F',
+ brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  logoIconFrame: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 248, 240, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(244, 208, 111, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
-  brandName: { fontSize: 17, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
+  logoIconImage: {
+    width: '100%',
+    height: '100%',
+    marginTop: 5,
+  },
+  brandName: { fontSize: 18, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
   brandSub: { fontSize: 11, color: '#9DD9D2', fontWeight: '600' },
+  brandLogoImage: {
+    width: 200,
+    height: 50,
+  },
+  brandLogoImageMobile: {
+    width: 108,
+    height: 36,
+  },
+  brandWordmark: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    lineHeight: 26,
+  },
+  
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   iconOnlyPill: {
     width: 34,
