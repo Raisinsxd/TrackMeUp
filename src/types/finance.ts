@@ -44,3 +44,14 @@ export interface SalarySchedule {
   nextPaydayISO: string;
   employerNote: string;
 }
+
+export interface Transaction {
+  id: string;
+  walletId: string;
+  type: TransactionType;
+  amount: number;
+  category: string;
+  note: string;
+  transactedAt: string;
+  createdAtISO?: string;
+}

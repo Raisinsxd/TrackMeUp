@@ -45,6 +45,37 @@ import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { SalarySchedule, Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
+  const getTodayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+};
+
+const [todayKey, setTodayKey] = useState(getTodayKey);
+
+  // Automatically reset Total Inflow / Outflow at 12:00 AM local time
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const scheduleMidnightReset = () => {
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        1
+      );
+      timer = setTimeout(() => {
+        setTodayKey(getTodayKey());
+        scheduleMidnightReset();
+      }, nextMidnight.getTime() - now.getTime());
+    };
+    scheduleMidnightReset();
+    return () => clearTimeout(timer);
+  }, []);
+
   const [fontsLoaded] = useFonts({ Poppins_700Bold });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -105,14 +136,15 @@ function MainDashboard() {
         : ' (Auto)';
 
     const created: Transaction = {
-      id: `tx-sal-${Date.now()}`,
-      walletId: sched.walletId,
-      type: 'income',
-      amount: sched.amount,
-      category: 'Salary / Freelance',
-      note: `${sched.employerNote}${noteSuffix}`,
-      transactedAt: 'Auto-Credited Today',
-    };
+    id: `tx-sal-${Date.now()}`,
+    walletId: sched.walletId,
+    type: 'income',
+    amount: sched.amount,
+    category: 'Salary / Freelance',
+    note: `${sched.employerNote}${noteSuffix}`,
+    transactedAt: 'Auto-Credited Today',
+    createdAtISO: getTodayKey(),
+  };
 
     setTransactions((prev) => [created, ...prev]);
     setWallets((prev) =>
@@ -321,15 +353,18 @@ function MainDashboard() {
     return transactions.filter((tx) => tx.walletId === selectedWalletId);
   }, [transactions, selectedWalletId]);
 
-  const analytics = useMemo(() => {
+ const analytics = useMemo(() => {
     let income = 0;
     let expense = 0;
     const categoryTotals: Record<string, number> = {};
 
     filteredTransactions.forEach((tx) => {
-      if (tx.type === 'income') income += tx.amount;
-      else {
-        expense += tx.amount;
+      const isToday = tourActive ? true : tx.createdAtISO === todayKey;
+      if (isToday) {
+        if (tx.type === 'income') income += tx.amount;
+        else expense += tx.amount;
+      }
+      if (tx.type === 'expense') {
         categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + tx.amount;
       }
     });
@@ -343,7 +378,7 @@ function MainDashboard() {
       .sort((a, b) => b.amount - a.amount);
 
     return { income, expense, netFlow: income - expense, topCategories };
-  }, [filteredTransactions]);
+  }, [filteredTransactions, todayKey, tourActive]);
 
   const allocation = useMemo(() => {
     const groups = [
@@ -367,6 +402,7 @@ function MainDashboard() {
       ...newTx,
       id: `tx-${Date.now()}`,
       transactedAt: 'Just now',
+      createdAtISO: getTodayKey(),
     };
 
     setTransactions((prev) => [created, ...prev]);
