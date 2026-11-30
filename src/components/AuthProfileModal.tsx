@@ -161,7 +161,7 @@ export function AuthProfileModal({
               </>
             ) : (
               <>
-                <Image source={require('../../assets/tmu.png')} style={styles.logo} resizeMode="contain" />
+                <Image source={require('../../assets/tmudark.png')} style={styles.logo} resizeMode="contain" />
                 <Text style={styles.guestTitle}>Back Up & Sync Across Devices</Text>
                 <Text style={styles.guestDesc}>
                   Sign in with Google to securely sync your wallets, transactions, and auto-salary schedules between your phone and PC. Protected by Row-Level Security (RA 10173).
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '800', color: '#FFF8F0' },
   closeBtn: { padding: 6, borderRadius: 999, backgroundColor: 'rgba(255, 248, 240, 0.16)' },
   body: { padding: 20, gap: 14 },
-  logo: { width: 96, height: 58, alignSelf: 'center' },
+  logo: { width: 200, height: 120, alignSelf: 'center' },
   guestTitle: { fontSize: 18, fontWeight: '900', color: '#392F5A', textAlign: 'center' },
   guestDesc: { fontSize: 12.5, color: '#392F5A', textAlign: 'center', lineHeight: 18, opacity: 0.85 },
   errorBox: { fontSize: 12, fontWeight: '700', color: '#FFF8F0', backgroundColor: '#E06D00', padding: 10, borderRadius: 10, textAlign: 'center' },
