@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ArrowDownLeft, ArrowUpRight, Sparkles, X } from 'lucide-react-native';
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, Sparkles, X } from 'lucide-react-native';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/mockData';
 import { Transaction, TransactionType, Wallet } from '../types/finance';
 import { onlyAlphaNumeric, onlyDecimal } from '../utils/validators';
@@ -37,9 +37,22 @@ export function AddTransactionModal({
 }: Props) {
   const [type, setType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState('');
-  const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
+  const [walletId, setWalletId] = useState('');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [note, setNote] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (visible && !walletId && wallets.length === 1) {
+      setWalletId(wallets[0].id);
+    }
+  }, [visible, wallets, walletId]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(null), 3000);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
@@ -48,9 +61,23 @@ export function AddTransactionModal({
 
   const handleSave = () => {
     const parsedAmount = parseFloat(amount) || (tourActive ? 150 : 0);
-    if (!parsedAmount || parsedAmount <= 0 || !walletId) return;
+    const resolvedWalletId = walletId || (tourActive ? wallets[0]?.id ?? '' : '');
+
+    if (!parsedAmount || parsedAmount <= 0) {
+      setToastMsg('Please input amount');
+      return;
+    }
+    if (!resolvedWalletId) {
+      setToastMsg('Please select your account/bank');
+      return;
+    }
+    if (!category) {
+      setToastMsg('Please select a category');
+      return;
+    }
+
     onSubmit({
-      walletId,
+      walletId: resolvedWalletId,
       type,
       amount: parsedAmount,
       category,
@@ -58,6 +85,7 @@ export function AddTransactionModal({
     });
     setAmount('');
     setNote('');
+    setToastMsg(null);
     onClose();
   };
 
@@ -66,6 +94,15 @@ export function AddTransactionModal({
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
+        {toastMsg && (
+          <View pointerEvents="box-none" style={styles.topToastWrap}>
+            <Pressable onPress={() => setToastMsg(null)} style={styles.topToast}>
+              <AlertCircle size={16} color="#FFF8F0" />
+              <Text style={styles.topToastText}>{toastMsg}</Text>
+            </Pressable>
+          </View>
+        )}
+
         <View style={styles.card}>
           <View style={styles.header}>
             <Text style={styles.title}>Log Transaction</Text>
@@ -158,7 +195,7 @@ export function AddTransactionModal({
               })}
             </View>
 
-            <Text style={styles.label}>Note (Letters & Numbers Only)</Text>
+            <Text style={styles.label}>Note (Optional • Letters & Numbers Only)</Text>
             <TextInput
               value={note}
               onChangeText={(t) => setNote(onlyAlphaNumeric(t))}
@@ -184,6 +221,20 @@ const noOutline = Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(22, 17, 40, 0.78)', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  topToastWrap: { position: 'absolute', top: 20, left: 16, right: 16, zIndex: 9999, alignItems: 'center' },
+  topToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#392F5A',
+    borderWidth: 2,
+    borderColor: '#FF8811',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    maxWidth: 420,
+  },
+  topToastText: { color: '#FFF8F0', fontSize: 13, fontWeight: '800' },
   card: { width: '100%', maxWidth: 480, maxHeight: '92%', backgroundColor: '#FFF8F0', borderRadius: 24, overflow: 'hidden', borderWidth: 1.5, borderColor: '#392F5A' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#392F5A', paddingHorizontal: 22, paddingVertical: 15 },
   title: { fontSize: 18, fontWeight: '800', color: '#FFF8F0' },

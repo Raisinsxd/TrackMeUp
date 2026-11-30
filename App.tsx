@@ -44,38 +44,14 @@ import { WelcomePromptModal } from './src/components/WelcomePromptModal';
 import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { SalarySchedule, Transaction, Wallet } from './src/types/finance';
 
-function MainDashboard() {
-  const getTodayKey = () => {
+const getTodayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
     d.getDate()
   ).padStart(2, '0')}`;
 };
 
-const [todayKey, setTodayKey] = useState(getTodayKey);
-
-  // Automatically reset Total Inflow / Outflow at 12:00 AM local time
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const scheduleMidnightReset = () => {
-      const now = new Date();
-      const nextMidnight = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + 1,
-        0,
-        0,
-        1
-      );
-      timer = setTimeout(() => {
-        setTodayKey(getTodayKey());
-        scheduleMidnightReset();
-      }, nextMidnight.getTime() - now.getTime());
-    };
-    scheduleMidnightReset();
-    return () => clearTimeout(timer);
-  }, []);
-
+function MainDashboard() {
   const [fontsLoaded] = useFonts({ Poppins_700Bold });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -99,6 +75,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
   const [salarySchedule, setSalarySchedule] = useState<SalarySchedule | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
+  const [todayKey, setTodayKey] = useState(getTodayKey);
 
   // Onboarding & Local Hydration State
   const [privacyVisible, setPrivacyVisible] = useState(false);
@@ -129,6 +106,35 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
   const isTarget = (stepId: string) => tourActive && currentTourStepId === stepId;
   const isDisabledByTour = (stepId: string) => tourActive && currentTourStepId !== stepId;
 
+  // Auto-dismiss top alert toast within 3 seconds
+  useEffect(() => {
+    if (!bannerNotice) return;
+    const t = setTimeout(() => setBannerNotice(null), 3000);
+    return () => clearTimeout(t);
+  }, [bannerNotice]);
+
+  // Reset Today's Inflow & Outflow automatically at 12:00 AM
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const scheduleMidnightReset = () => {
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        1
+      );
+      timer = setTimeout(() => {
+        setTodayKey(getTodayKey());
+        scheduleMidnightReset();
+      }, nextMidnight.getTime() - now.getTime());
+    };
+    scheduleMidnightReset();
+    return () => clearTimeout(timer);
+  }, []);
+
   const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
     const noteSuffix =
       sched.frequency === 'hourly' && sched.hourlyRate && sched.hoursWorked
@@ -136,15 +142,15 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
         : ' (Auto)';
 
     const created: Transaction = {
-    id: `tx-sal-${Date.now()}`,
-    walletId: sched.walletId,
-    type: 'income',
-    amount: sched.amount,
-    category: 'Salary / Freelance',
-    note: `${sched.employerNote}${noteSuffix}`,
-    transactedAt: 'Auto-Credited Today',
-    createdAtISO: getTodayKey(),
-  };
+      id: `tx-sal-${Date.now()}`,
+      walletId: sched.walletId,
+      type: 'income',
+      amount: sched.amount,
+      category: 'Salary / Freelance',
+      note: `${sched.employerNote}${noteSuffix}`,
+      transactedAt: 'Auto-Credited Today',
+      createdAtISO: getTodayKey(),
+    };
 
     setTransactions((prev) => [created, ...prev]);
     setWallets((prev) =>
@@ -160,8 +166,8 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
       setWallets(saved.wallets);
       setTransactions(saved.transactions);
       setSalarySchedule(saved.salarySchedule);
-      setIsHydrated(true);
       setPrivacyVisible(true);
+      setIsHydrated(true);
     });
   }, []);
 
@@ -175,12 +181,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
   useEffect(() => {
     if (!salarySchedule || !salarySchedule.enabled || tourActive || !isHydrated) return;
 
-    const today = new Date();
-    const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
-      2,
-      '0'
-    )}-${String(today.getDate()).padStart(2, '0')}`;
-
+    const todayISO = getTodayKey();
     if (
       todayISO >= salarySchedule.nextPaydayISO &&
       lastCreditedDateRef.current !== todayISO
@@ -202,15 +203,6 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
     }
   }, [salarySchedule, tourActive, isHydrated, creditSalaryEntry]);
 
-  const resetToEmptyDashboard = () => {
-    setWallets([]);
-    setTransactions([]);
-    setSalarySchedule(null);
-    lastCreditedDateRef.current = null;
-    setSelectedWalletId('ALL');
-    setHideBalances(false);
-  };
-
   const finishAndClearTour = async () => {
     setTourActive(false);
     setTourStepIndex(0);
@@ -228,7 +220,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
 
     scrollRef.current?.scrollTo({ y: 0, animated: true });
     if (saved.wallets.length === 0) {
-      setBannerNotice('Your empty dashboard is ready! Tap "+ Add Wallet" to add your first account.');
+      setBannerNotice('Dashboard ready! Tap "+ Add Wallet" to add your first account.');
     }
   };
 
@@ -353,7 +345,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
     return transactions.filter((tx) => tx.walletId === selectedWalletId);
   }, [transactions, selectedWalletId]);
 
- const analytics = useMemo(() => {
+  const analytics = useMemo(() => {
     let income = 0;
     let expense = 0;
     const categoryTotals: Record<string, number> = {};
@@ -369,13 +361,29 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
       }
     });
 
-    const topCategories = Object.entries(categoryTotals)
-      .map(([name, amount]) => ({
-        name,
-        amount,
-        pct: expense > 0 ? Math.round((amount / expense) * 100) : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
+    // Ensure Spending Breakdown percentages always sum to 100%
+    const totalCategoryExpense = Object.values(categoryTotals).reduce((s, v) => s + v, 0);
+    const sorted = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+    const rawPcts = sorted.map(([, amt]) =>
+      totalCategoryExpense > 0 ? (amt / totalCategoryExpense) * 100 : 0
+    );
+    const floored = rawPcts.map((p) => Math.floor(p));
+    let remainder = totalCategoryExpense > 0 ? 100 - floored.reduce((s, v) => s + v, 0) : 0;
+    rawPcts
+      .map((p, idx) => ({ idx, frac: p - floored[idx] }))
+      .sort((a, b) => b.frac - a.frac)
+      .forEach(({ idx }) => {
+        if (remainder > 0) {
+          floored[idx] += 1;
+          remainder -= 1;
+        }
+      });
+
+    const topCategories = sorted.map(([name, amount], idx) => ({
+      name,
+      amount,
+      pct: floored[idx] ?? 0,
+    }));
 
     return { income, expense, netFlow: income - expense, topCategories };
   }, [filteredTransactions, todayKey, tourActive]);
@@ -442,6 +450,19 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
     <View style={styles.screenRoot}>
       <StatusBar barStyle="light-content" backgroundColor="#392F5A" translucent />
 
+      {/* Non-intrusive 3-second floating top alert */}
+      {bannerNotice && !tourActive && (
+        <View
+          pointerEvents="box-none"
+          style={[styles.floatingToastWrap, { top: topSafePadding + 10 }]}
+        >
+          <Pressable onPress={() => setBannerNotice(null)} style={styles.floatingToast}>
+            <Sparkles size={15} color="#392F5A" />
+            <Text style={styles.floatingToastText}>{bannerNotice}</Text>
+          </Pressable>
+        </View>
+      )}
+
       {/* Top Navigation Bar */}
       <View
         style={[
@@ -498,11 +519,9 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
             <Pressable
               disabled={tourActive}
               onPress={() =>
-                setBannerNotice(
-                  'Local-First Offline Mode: Your wallets and transactions are saved on-device automatically.'
-                )
+                setBannerNotice('Local-First Offline Mode: Data is saved on-device automatically.')
               }
-              accessibilityLabel="Offline Guest Mode"
+              accessibilityLabel="Offline Saved Mode"
               style={isTablet ? styles.statusPill : styles.iconOnlyPill}
             >
               <CloudOff size={16} color="#9DD9D2" />
@@ -553,13 +572,6 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          {bannerNotice && !tourActive && (
-            <Pressable onPress={() => setBannerNotice(null)} style={styles.noticeBanner}>
-              <Sparkles size={16} color="#392F5A" />
-              <Text style={styles.noticeText}>{bannerNotice}</Text>
-            </Pressable>
-          )}
-
           {/* Hero Section */}
           <View style={[styles.heroGrid, isDesktop && styles.heroGridDesktop]}>
             <View style={[styles.netWorthCard, isDesktop && { flex: 1.5 }]}>
@@ -607,11 +619,11 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
 
               <View style={styles.netWorthFooter}>
                 <View style={styles.metricBadge}>
-                  <Text style={styles.metricLabel}>Total Inflow</Text>
+                  <Text style={styles.metricLabel}>Today&apos;s Inflow</Text>
                   <Text style={styles.metricValAqua}>+{formatPeso(analytics.income)}</Text>
                 </View>
                 <View style={styles.metricBadge}>
-                  <Text style={styles.metricLabel}>Total Outflow</Text>
+                  <Text style={styles.metricLabel}>Today&apos;s Outflow</Text>
                   <Text style={styles.metricValJasmine}>-{formatPeso(analytics.expense)}</Text>
                 </View>
               </View>
@@ -669,9 +681,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
                   disabled={tourActive}
                   style={styles.captureBtn}
                   onPress={() =>
-                    setBannerNotice(
-                      'Statement Parser (CSV/PDF) coming up in Step 5 for GCash, Maya & bank exports!'
-                    )
+                    setBannerNotice('Statement Parser (CSV/PDF) coming up in Step 5!')
                   }
                 >
                   <FileSpreadsheet size={16} color="#FF8811" />
@@ -682,9 +692,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
                   disabled={tourActive}
                   style={styles.captureBtn}
                   onPress={() =>
-                    setBannerNotice(
-                      'Receipt Screenshot OCR coming up in Step 6 to auto-fill merchants and amounts.'
-                    )
+                    setBannerNotice('Receipt Screenshot OCR coming up in Step 6!')
                   }
                 >
                   <ScanLine size={16} color="#392F5A" />
@@ -893,7 +901,7 @@ const [todayKey, setTodayKey] = useState(getTodayKey);
                       : `${walletMap[selectedWalletId]?.name ?? ''} Activity`}
                   </Text>
                   <Text style={styles.panelSub}>
-                    Net Cash Flow:{' '}
+                    Today&apos;s Net Flow:{' '}
                     <Text
                       style={{
                         fontWeight: '800',
@@ -1077,6 +1085,27 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screenRoot: { flex: 1, backgroundColor: '#FFF8F0' },
+  floatingToastWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 9999,
+    alignItems: 'center',
+  },
+  floatingToast: {
+    maxWidth: 460,
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F4D06F',
+    borderColor: '#392F5A',
+    borderWidth: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+  floatingToastText: { flex: 1, fontSize: 12.5, color: '#392F5A', fontWeight: '800' },
   topBar: {
     backgroundColor: '#392F5A',
     borderBottomWidth: 2,
@@ -1143,17 +1172,6 @@ const styles = StyleSheet.create({
   primaryHeaderBtnText: { color: '#FFF8F0', fontSize: 13, fontWeight: '800' },
   scrollContent: { paddingTop: 18, alignItems: 'center' },
   container: { width: '100%', maxWidth: 1160, gap: 20 },
-  noticeBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#F4D06F',
-    borderColor: '#392F5A',
-    borderWidth: 1.5,
-    padding: 12,
-    borderRadius: 14,
-  },
-  noticeText: { flex: 1, fontSize: 13, color: '#392F5A', fontWeight: '700' },
   heroGrid: { gap: 16 },
   heroGridDesktop: { flexDirection: 'row', alignItems: 'stretch' },
   netWorthCard: {

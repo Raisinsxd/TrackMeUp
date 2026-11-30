@@ -32,7 +32,15 @@ export function PrivacyConsentModal({ visible, onAccept }: Props) {
 
           <ScrollView style={styles.scroll} contentContainerStyle={styles.body}>
             <Text style={styles.intro}>
-              TrackMeUp processes only the wallet names, balances, salary schedules, and transaction records you voluntarily enter or import. Data stays on your device in Guest Mode unless you login into Cloud Sync.
+              <Text style={styles.bold}>TrackMeUp</Text> is a personal finance analytics tool that helps you track your wallets, salary schedules, and transactions. The app{' '}
+              <Text style={styles.bold}>does not hold, move, or access</Text> your actual bank/e-wallet funds.
+            </Text>
+            <Text style={styles.intro}>
+              <Text style={styles.bold}>TrackMeUp</Text> processes only the wallet names, balances, salary schedules, and transaction records you voluntarily enter or import. Data stays on your device in Guest Mode unless you login into Cloud Sync.
+            </Text>
+            <Text style={styles.intro}>
+              By <Text style={styles.bold}>clicking the checkbox</Text> and{' '}
+              <Text style={styles.bold}>pressing "Agree and Continue"</Text>, you consent to the collection, storage, and processing of your financial entries in accordance with the applicable Philippine laws listed below.
             </Text>
 
             <Text style={styles.sectionLabel}>Governing Philippine Laws & Compliance</Text>
@@ -74,6 +82,7 @@ export function PrivacyConsentModal({ visible, onAccept }: Props) {
 }
 
 const styles = StyleSheet.create({
+  bold: { fontWeight: '900', color: '#392F5A' },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(22, 17, 40, 0.88)',
