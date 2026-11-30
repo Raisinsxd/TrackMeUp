@@ -1,4 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { User } from '@supabase/supabase-js';
+import { Cloud } from 'lucide-react-native'; // add Cloud to your existing lucide-react-native import
+import { pullCloudSnapshot, pushCloudSnapshot } from './lib/cloudSync';
+import { supabase } from './lib/supabase';
+import { AuthProfileModal } from './src/components/AuthProfileModal';
 import {
   Image,
   Platform,
@@ -52,6 +57,10 @@ const getTodayKey = () => {
 };
 
 function MainDashboard() {
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authModalVisible, setAuthModalVisible] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [fontsLoaded] = useFonts({ Poppins_700Bold });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -105,6 +114,53 @@ function MainDashboard() {
 
   const isTarget = (stepId: string) => tourActive && currentTourStepId === stepId;
   const isDisabledByTour = (stepId: string) => tourActive && currentTourStepId !== stepId;
+
+  const syncWithCloud = useCallback(
+    async (activeUser: User | null, localWallets: Wallet[], localTx: Transaction[], localSal: SalarySchedule | null) => {
+      if (!activeUser) return;
+      setIsSyncing(true);
+      try {
+        const remote = await pullCloudSnapshot();
+        if (remote && (remote.wallets.length > 0 || remote.transactions.length > 0 || remote.salarySchedule)) {
+          setWallets(remote.wallets);
+          setTransactions(remote.transactions);
+          setSalarySchedule(remote.salarySchedule);
+          await saveLocalStore(remote);
+        } else if (localWallets.length > 0 || localTx.length > 0 || localSal) {
+          await pushCloudSnapshot({ wallets: localWallets, transactions: localTx, salarySchedule: localSal });
+        }
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      const u = data.session?.user ?? null;
+      setAuthUser(u);
+      if (u) syncWithCloud(u, wallets, transactions, salarySchedule);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setAuthUser(u);
+      if (u) syncWithCloud(u, wallets, transactions, salarySchedule);
+    });
+    return () => sub.subscription.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-push changes to Supabase when signed in (never push sandbox tutorial data)
+  useEffect(() => {
+    if (!isHydrated || tourActive || !authUser) return;
+    const t = setTimeout(async () => {
+      const ok = await pushCloudSnapshot({ wallets, transactions, salarySchedule });
+      if (ok) setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }, 600);
+    return () => clearTimeout(t);
+  }, [wallets, transactions, salarySchedule, isHydrated, tourActive, authUser]);
 
   // Auto-dismiss top alert toast within 3 seconds
   useEffect(() => {
@@ -518,14 +574,20 @@ function MainDashboard() {
 
             <Pressable
               disabled={tourActive}
-              onPress={() =>
-                setBannerNotice('Local-First Offline Mode: Data is saved on-device automatically.')
-              }
-              accessibilityLabel="Offline Saved Mode"
+              onPress={() => setAuthModalVisible(true)}
+              accessibilityLabel={authUser ? 'Profile & Cloud Sync' : 'Sign In with Google'}
               style={isTablet ? styles.statusPill : styles.iconOnlyPill}
             >
-              <CloudOff size={16} color="#9DD9D2" />
-              {isTablet && <Text style={styles.statusPillText}>Offline Saved</Text>}
+              {authUser ? (
+                <Cloud size={16} color="#9DD9D2" />
+              ) : (
+                <CloudOff size={16} color="#9DD9D2" />
+              )}
+              {isTablet && (
+                <Text style={styles.statusPillText}>
+                  {authUser ? (authUser.email?.split('@')[0] ?? 'Synced') : 'Sign In'}
+                </Text>
+              )}
             </Pressable>
 
             <View ref={logEntryBtnRef} collapsable={false}>
@@ -965,6 +1027,23 @@ function MainDashboard() {
       </ScrollView>
 
       {/* Onboarding Modals */}
+       <AuthProfileModal
+        visible={authModalVisible}
+        user={authUser}
+        walletCount={wallets.length}
+        txCount={transactions.length}
+        isSyncing={isSyncing}
+        lastSyncedAt={lastSyncedAt}
+        onClose={() => setAuthModalVisible(false)}
+        onManualSync={() => syncWithCloud(authUser, wallets, transactions, salarySchedule)}
+        onSignedOut={() => {
+          setAuthUser(null);
+          setLastSyncedAt(null);
+          setBannerNotice('Signed out. Switched back to Local-First Offline Mode.');
+        }}
+      />       
+
+
       <PrivacyConsentModal
         visible={privacyVisible}
         onAccept={() => {
