@@ -260,6 +260,10 @@ function MainDashboard() {
     const nextStep = INTERACTIVE_TOUR_STEPS[nextIdx];
     setTourStepIndex(nextIdx);
 
+    if (nextStep?.id === 'open_add_wallet') {
+      setHideBalances(false);
+    }
+
     if (nextStep?.id === 'inspect_analytics') {
       setTimeout(() => {
         scrollRef.current?.scrollTo({
