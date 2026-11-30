@@ -1,6 +1,6 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowRight, Compass, Wallet } from 'lucide-react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowRight, Compass } from 'lucide-react-native';
 
 interface Props {
   visible: boolean;
@@ -19,9 +19,12 @@ export function WelcomePromptModal({
         <View style={styles.card}>
           {/* Space Indigo Top Banner */}
           <View style={styles.topHeader}>
-            <View style={styles.logoCircle}>
-              <Wallet size={28} color="#392F5A" />
-            </View>
+            <Image
+              source={require('../../assets/tmu.png')}
+              style={styles.welcomeLogo}
+              resizeMode="contain"
+              accessibilityLabel="TrackMeUp Logo"
+            />
             <Text style={styles.brandBadge}>WELCOME TO TRACKMEUP</Text>
             <Text style={styles.questionTitle}>
               Do you know how to use the app already?
@@ -31,7 +34,7 @@ export function WelcomePromptModal({
           {/* Floral White Body */}
           <View style={styles.body}>
             <Text style={styles.subtitle}>
-              Take a quick interactive walkthrough with sample GCash, Maya, and bank data, or jump straight into your empty dashboard.
+              Take a quick interactive walkthrough with sample bank data or jump straight into your empty dashboard.
             </Text>
 
             <Pressable style={styles.primaryBtn} onPress={onSelectTutorial}>
@@ -81,20 +84,16 @@ const styles = StyleSheet.create({
   topHeader: {
     backgroundColor: '#392F5A',
     paddingHorizontal: 24,
-    paddingTop: 28,
+    paddingTop: 22,
     paddingBottom: 24,
     alignItems: 'center',
     borderBottomWidth: 2,
     borderBottomColor: '#F4D06F',
   },
-  logoCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    backgroundColor: '#F4D06F',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
+  welcomeLogo: {
+    width: 170,
+    height: 110,
+    marginBottom: 8,
   },
   brandBadge: {
     fontSize: 11,
