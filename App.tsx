@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PrivacyConsentModal } from './src/components/PrivacyConsentModal';
 import { Poppins_700Bold, useFonts } from '@expo-google-fonts/poppins';
 import {
   Image,
@@ -73,7 +74,8 @@ function MainDashboard() {
   const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
 
   // First-Time Welcome Prompt State
-  const [welcomeVisible, setWelcomeVisible] = useState(true);
+  const [privacyVisible, setPrivacyVisible] = useState(true);
+  const [welcomeVisible, setWelcomeVisible] = useState(false);
 
   // Continuous Interactive Focus Tour State
   const [tourActive, setTourActive] = useState(false);
@@ -919,6 +921,14 @@ function MainDashboard() {
       </ScrollView>
 
       {/* First-Time Welcome Prompt */}
+      <PrivacyConsentModal
+        visible={privacyVisible}
+        onAccept={() => {
+          setPrivacyVisible(false);
+          setWelcomeVisible(true);
+        }}
+      />
+      
       <WelcomePromptModal
         visible={welcomeVisible}
         onSelectSkip={handleSkipTutorial}
