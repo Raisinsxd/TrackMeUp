@@ -1,6 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PrivacyConsentModal } from './src/components/PrivacyConsentModal';
-import { Poppins_700Bold, useFonts } from '@expo-google-fonts/poppins';
 import {
   Image,
   Platform,
@@ -12,10 +10,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Poppins_700Bold, useFonts } from '@expo-google-fonts/poppins';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -31,6 +27,7 @@ import {
   TrendingUp,
   Wallet as WalletIcon,
 } from 'lucide-react-native';
+import { loadLocalStore, saveLocalStore } from './lib/storage';
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { AddWalletModal } from './src/components/AddWalletModal';
 import {
@@ -38,6 +35,7 @@ import {
   InteractiveTourOverlay,
   SpotlightRect,
 } from './src/components/InteractiveTourOverlay';
+import { PrivacyConsentModal } from './src/components/PrivacyConsentModal';
 import {
   computeNextPaydayISO,
   SalaryScheduleModal,
@@ -47,9 +45,7 @@ import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from './src/data/mockData';
 import { SalarySchedule, Transaction, Wallet } from './src/types/finance';
 
 function MainDashboard() {
-  const [fontsLoaded] = useFonts({
-    Poppins_700Bold,
-  });
+  const [fontsLoaded] = useFonts({ Poppins_700Bold });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isCompactPhone = width < 400;
@@ -73,11 +69,12 @@ function MainDashboard() {
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
 
-  // First-Time Welcome Prompt State
-  const [privacyVisible, setPrivacyVisible] = useState(true);
+  // Onboarding & Local Hydration State
+  const [privacyVisible, setPrivacyVisible] = useState(false);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
 
-  // Continuous Interactive Focus Tour State
+  // Interactive Focus Tour State
   const [tourActive, setTourActive] = useState(false);
   const [tourStepIndex, setTourStepIndex] = useState(0);
   const [tourStepCompleted, setTourStepCompleted] = useState(false);
@@ -86,7 +83,7 @@ function MainDashboard() {
   const modalHandledRef = useRef(false);
   const lastCreditedDateRef = useRef<string | null>(null);
 
-  // Refs for dashboard spotlight targets
+  // Spotlight Refs
   const eyeBtnRef = useRef<View>(null);
   const addWalletBtnRef = useRef<View>(null);
   const salaryBtnRef = useRef<View>(null);
@@ -95,14 +92,11 @@ function MainDashboard() {
   const analyticsFocusRef = useRef<View>(null);
   const showAllBtnRef = useRef<View>(null);
 
-  const currentTourStep = tourActive
-    ? INTERACTIVE_TOUR_STEPS[tourStepIndex]
-    : null;
+  const currentTourStep = tourActive ? INTERACTIVE_TOUR_STEPS[tourStepIndex] : null;
   const currentTourStepId = currentTourStep?.id ?? null;
 
   const isTarget = (stepId: string) => tourActive && currentTourStepId === stepId;
-  const isDisabledByTour = (stepId: string) =>
-    tourActive && currentTourStepId !== stepId;
+  const isDisabledByTour = (stepId: string) => tourActive && currentTourStepId !== stepId;
 
   const creditSalaryEntry = useCallback((sched: SalarySchedule) => {
     const noteSuffix =
@@ -128,9 +122,26 @@ function MainDashboard() {
     );
   }, []);
 
-  // Automatically check if a scheduled payday has arrived (fires at most once per date)
+  // Hydrate saved offline state on mount
   useEffect(() => {
-    if (!salarySchedule || !salarySchedule.enabled || tourActive) return;
+    loadLocalStore().then((saved) => {
+      setWallets(saved.wallets);
+      setTransactions(saved.transactions);
+      setSalarySchedule(saved.salarySchedule);
+      setIsHydrated(true);
+      setPrivacyVisible(true);
+    });
+  }, []);
+
+  // Persist user data on change (skip sandbox tour state)
+  useEffect(() => {
+    if (!isHydrated || tourActive) return;
+    saveLocalStore({ wallets, transactions, salarySchedule });
+  }, [wallets, transactions, salarySchedule, isHydrated, tourActive]);
+
+  // Check if a scheduled payday has arrived (fires at most once per date)
+  useEffect(() => {
+    if (!salarySchedule || !salarySchedule.enabled || tourActive || !isHydrated) return;
 
     const today = new Date();
     const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(
@@ -157,7 +168,7 @@ function MainDashboard() {
         `Payday! ₱${salarySchedule.amount.toLocaleString('en-PH')} was automatically added to your account.`
       );
     }
-  }, [salarySchedule, tourActive, creditSalaryEntry]);
+  }, [salarySchedule, tourActive, isHydrated, creditSalaryEntry]);
 
   const resetToEmptyDashboard = () => {
     setWallets([]);
@@ -168,20 +179,30 @@ function MainDashboard() {
     setHideBalances(false);
   };
 
-  const finishAndClearTour = () => {
+  const finishAndClearTour = async () => {
     setTourActive(false);
     setTourStepIndex(0);
     setTourStepCompleted(false);
     setTargetRect(null);
     modalHandledRef.current = false;
-    resetToEmptyDashboard();
+    setSelectedWalletId('ALL');
+    setHideBalances(false);
+
+    const saved = await loadLocalStore();
+    setWallets(saved.wallets);
+    setTransactions(saved.transactions);
+    setSalarySchedule(saved.salarySchedule);
+    await saveLocalStore({ onboardingDone: true });
+
     scrollRef.current?.scrollTo({ y: 0, animated: true });
-    setBannerNotice('Your empty dashboard is ready! Tap "+ Add Wallet" to add your first account.');
+    if (saved.wallets.length === 0) {
+      setBannerNotice('Your empty dashboard is ready! Tap "+ Add Wallet" to add your first account.');
+    }
   };
 
   const handleSkipTutorial = () => {
     setWelcomeVisible(false);
-    resetToEmptyDashboard();
+    saveLocalStore({ onboardingDone: true });
   };
 
   const startTour = () => {
@@ -217,9 +238,7 @@ function MainDashboard() {
     const activeRef = currentTourStepId ? refMap[currentTourStepId] : null;
     if (activeRef?.current && typeof activeRef.current.measureInWindow === 'function') {
       activeRef.current.measureInWindow((x, y, w, h) => {
-        if (w > 0 && h > 0) {
-          setTargetRect({ x, y, width: w, height: h });
-        }
+        if (w > 0 && h > 0) setTargetRect({ x, y, width: w, height: h });
       });
     }
   }, [tourActive, currentTourStep, currentTourStepId]);
@@ -262,9 +281,7 @@ function MainDashboard() {
 
     if (nextStep?.id === 'open_add_wallet') {
       setHideBalances(false);
-    }
-
-    if (nextStep?.id === 'inspect_analytics') {
+    } else if (nextStep?.id === 'inspect_analytics') {
       setTimeout(() => {
         scrollRef.current?.scrollTo({
           y: Math.max(0, analyticsSectionY - 24),
@@ -283,9 +300,7 @@ function MainDashboard() {
   const completeStepAndAdvance = (stepId: string, delayMs = 450) => {
     if (!tourActive || currentTourStepId !== stepId) return;
     setTourStepCompleted(true);
-    setTimeout(() => {
-      advanceTourStep();
-    }, delayMs);
+    setTimeout(advanceTourStep, delayMs);
   };
 
   const formatPeso = (val: number) => {
@@ -312,9 +327,8 @@ function MainDashboard() {
     const categoryTotals: Record<string, number> = {};
 
     filteredTransactions.forEach((tx) => {
-      if (tx.type === 'income') {
-        income += tx.amount;
-      } else {
+      if (tx.type === 'income') income += tx.amount;
+      else {
         expense += tx.amount;
         categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + tx.amount;
       }
@@ -328,12 +342,7 @@ function MainDashboard() {
       }))
       .sort((a, b) => b.amount - a.amount);
 
-    return {
-      income,
-      expense,
-      netFlow: income - expense,
-      topCategories,
-    };
+    return { income, expense, netFlow: income - expense, topCategories };
   }, [filteredTransactions]);
 
   const allocation = useMemo(() => {
@@ -364,10 +373,9 @@ function MainDashboard() {
     setWallets((prev) =>
       prev.map((w) => {
         if (w.id !== newTx.walletId) return w;
-        if (newTx.type === 'income') {
-          return { ...w, balance: w.balance + newTx.amount };
-        }
-        return { ...w, balance: Math.max(0, w.balance - newTx.amount) };
+        return newTx.type === 'income'
+          ? { ...w, balance: w.balance + newTx.amount }
+          : { ...w, balance: Math.max(0, w.balance - newTx.amount) };
       })
     );
 
@@ -398,7 +406,7 @@ function MainDashboard() {
     <View style={styles.screenRoot}>
       <StatusBar barStyle="light-content" backgroundColor="#392F5A" translucent />
 
-      {/* Top Navigation Bar in Space Indigo (Mobile-Responsive) */}
+      {/* Top Navigation Bar */}
       <View
         style={[
           styles.topBar,
@@ -421,10 +429,7 @@ function MainDashboard() {
             </View>
             <View style={{ flexShrink: 1 }}>
               <Text
-                style={[
-                  styles.brandWordmark,
-                  fontsLoaded && { fontFamily: 'Poppins_700Bold' },
-                ]}
+                style={[styles.brandWordmark, fontsLoaded && { fontFamily: 'Poppins_700Bold' }]}
                 numberOfLines={1}
               >
                 <Text style={{ color: '#FFF8F0' }}>track</Text>
@@ -458,14 +463,14 @@ function MainDashboard() {
               disabled={tourActive}
               onPress={() =>
                 setBannerNotice(
-                  'Local-First Guest Mode: All analytics stay on-device until you enable Supabase Cloud Sync.'
+                  'Local-First Offline Mode: Your wallets and transactions are saved on-device automatically.'
                 )
               }
               accessibilityLabel="Offline Guest Mode"
               style={isTablet ? styles.statusPill : styles.iconOnlyPill}
             >
               <CloudOff size={16} color="#9DD9D2" />
-              {isTablet && <Text style={styles.statusPillText}>Offline Guest Mode</Text>}
+              {isTablet && <Text style={styles.statusPillText}>Offline Saved</Text>}
             </Pressable>
 
             <View ref={logEntryBtnRef} collapsable={false}>
@@ -483,9 +488,7 @@ function MainDashboard() {
                   }
                   modalHandledRef.current = false;
                   setTxModalVisible(true);
-                  if (tourActive && currentTourStepId === 'open_log_entry') {
-                    advanceTourStep();
-                  }
+                  if (tourActive && currentTourStepId === 'open_log_entry') advanceTourStep();
                 }}
               >
                 <Plus size={16} color="#FFF8F0" />
@@ -578,7 +581,7 @@ function MainDashboard() {
               </View>
             </View>
 
-            {/* Quick Smart Capture & Employed Auto-Salary Card */}
+            {/* Quick Capture & Auto-Salary Card */}
             <View style={[styles.captureCard, isDesktop && { flex: 1 }]}>
               <View>
                 <Text style={styles.captureTitle}>Import & Log Transactions</Text>
@@ -631,7 +634,7 @@ function MainDashboard() {
                   style={styles.captureBtn}
                   onPress={() =>
                     setBannerNotice(
-                      'Statement Parser (PDF/CSV) module ready to wire up for GCash, Maya & bank exports!'
+                      'Statement Parser (CSV/PDF) coming up in Step 5 for GCash, Maya & bank exports!'
                     )
                   }
                 >
@@ -644,7 +647,7 @@ function MainDashboard() {
                   style={styles.captureBtn}
                   onPress={() =>
                     setBannerNotice(
-                      'Receipt Screenshot OCR auto-fills transaction amounts, merchants, and dates.'
+                      'Receipt Screenshot OCR coming up in Step 6 to auto-fill merchants and amounts.'
                     )
                   }
                 >
@@ -688,9 +691,7 @@ function MainDashboard() {
                   onPress={() => {
                     modalHandledRef.current = false;
                     setWalletModalVisible(true);
-                    if (tourActive && currentTourStepId === 'open_add_wallet') {
-                      advanceTourStep();
-                    }
+                    if (tourActive && currentTourStepId === 'open_add_wallet') advanceTourStep();
                   }}
                   style={styles.addWalletBtn}
                 >
@@ -708,10 +709,7 @@ function MainDashboard() {
               <Text style={styles.emptyWalletDesc}>
                 Add GCash, Maya, SeaBank, GoTyme, or cash to start tracking your combined balance and expenses.
               </Text>
-              <Pressable
-                onPress={() => setWalletModalVisible(true)}
-                style={styles.emptyWalletCta}
-              >
+              <Pressable onPress={() => setWalletModalVisible(true)} style={styles.emptyWalletCta}>
                 <Plus size={16} color="#FFF8F0" />
                 <Text style={styles.emptyWalletCtaText}>Add Your First Wallet</Text>
               </Pressable>
@@ -775,7 +773,7 @@ function MainDashboard() {
             </View>
           )}
 
-          {/* Bottom Split: Analytics Panels + Transaction Ledger */}
+          {/* Bottom Split: Analytics & History */}
           <View
             ref={analyticsFocusRef}
             collapsable={false}
@@ -885,9 +883,7 @@ function MainDashboard() {
                       <View
                         style={[
                           styles.txIconBox,
-                          {
-                            backgroundColor: isIncome ? '#9DD9D2' : '#FF8811',
-                          },
+                          { backgroundColor: isIncome ? '#9DD9D2' : '#FF8811' },
                         ]}
                       >
                         {isIncome ? (
@@ -924,15 +920,20 @@ function MainDashboard() {
         </View>
       </ScrollView>
 
-      {/* First-Time Welcome Prompt */}
+      {/* Onboarding Modals */}
       <PrivacyConsentModal
         visible={privacyVisible}
         onAccept={() => {
           setPrivacyVisible(false);
-          setWelcomeVisible(true);
+          saveLocalStore({ privacyAccepted: true });
+          const hasLocalData =
+            wallets.length > 0 || transactions.length > 0 || salarySchedule !== null;
+          if (!hasLocalData) {
+            setWelcomeVisible(true);
+          }
         }}
       />
-      
+
       <WelcomePromptModal
         visible={welcomeVisible}
         onSelectSkip={handleSkipTutorial}
@@ -1055,40 +1056,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
- brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
   logoIconFrame: {
-    width: 42,
-    height: 42,
+    width: 48,
+    height: 44,
     borderRadius: 12,
     backgroundColor: 'rgba(255, 248, 240, 0.08)',
     borderWidth: 1.5,
     borderColor: 'rgba(244, 208, 111, 0.45)',
+    padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  logoIconImage: {
-    width: '100%',
-    height: '100%',
-    marginTop: 5,
-  },
-  brandName: { fontSize: 18, fontWeight: '900', color: '#FFF8F0', letterSpacing: -0.3 },
+  logoIconImage: { width: '100%', height: '100%' },
+  brandWordmark: { fontSize: 22, fontWeight: '700', letterSpacing: -0.6, lineHeight: 26 },
   brandSub: { fontSize: 11, color: '#9DD9D2', fontWeight: '600' },
-  brandLogoImage: {
-    width: 200,
-    height: 50,
-  },
-  brandLogoImageMobile: {
-    width: 108,
-    height: 36,
-  },
-  brandWordmark: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.6,
-    lineHeight: 26,
-  },
-  
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   iconOnlyPill: {
     width: 34,
@@ -1150,12 +1133,7 @@ const styles = StyleSheet.create({
   liveJasmineDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: '#F4D06F' },
   netWorthLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: '#9DD9D2' },
   eyeBtn: { padding: 6, borderRadius: 999, backgroundColor: 'rgba(255, 248, 240, 0.14)' },
-  netWorthValue: {
-    fontSize: 34,
-    fontWeight: '900',
-    color: '#FFF8F0',
-    marginVertical: 10,
-  },
+  netWorthValue: { fontSize: 34, fontWeight: '900', color: '#FFF8F0', marginVertical: 10 },
   activeSalaryPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1167,11 +1145,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     marginBottom: 10,
   },
-  activeSalaryText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#392F5A',
-  },
+  activeSalaryText: { fontSize: 11, fontWeight: '800', color: '#392F5A' },
   netWorthFooter: { flexDirection: 'row', gap: 12, marginTop: 4 },
   metricBadge: {
     flex: 1,
@@ -1336,13 +1310,7 @@ const styles = StyleSheet.create({
   allocLabel: { fontSize: 13, fontWeight: '700', color: '#392F5A' },
   allocRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   allocAmount: { fontSize: 13, fontWeight: '700', color: '#392F5A' },
-  allocPct: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#FF8811',
-    width: 38,
-    textAlign: 'right',
-  },
+  allocPct: { fontSize: 12, fontWeight: '900', color: '#FF8811', width: 38, textAlign: 'right' },
   catBreakdownList: { gap: 12, marginTop: 16 },
   catBreakdownItem: { gap: 6 },
   catBreakdownTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -1354,11 +1322,7 @@ const styles = StyleSheet.create({
     borderColor: '#E5DCCE',
     overflow: 'hidden',
   },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#FF8811',
-    borderRadius: 999,
-  },
+  progressFill: { height: '100%', backgroundColor: '#FF8811', borderRadius: 999 },
   txHeader: { marginBottom: 12 },
   emptyText: { fontSize: 13, color: '#8B839E', paddingVertical: 20, textAlign: 'center' },
   txRow: {
@@ -1369,13 +1333,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#F4ECE1',
     gap: 12,
   },
-  txIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  txIconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   txMiddle: { flex: 1 },
   txTitle: { fontSize: 14, fontWeight: '800', color: '#392F5A' },
   txMeta: { fontSize: 12, color: '#6E6485', marginTop: 2 },

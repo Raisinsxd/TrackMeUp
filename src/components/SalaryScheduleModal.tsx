@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -19,11 +20,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { SalaryFrequency, SalarySchedule, Wallet } from '../types/finance';
 import {
-  SalaryFrequency,
-  SalarySchedule,
-  Wallet,
-} from '../types/finance';
+  onlyAlphaNumeric,
+  onlyDecimal,
+  onlyInteger,
+  onlyIsoDate,
+} from '../utils/validators';
 import { HorizontalChipScroller } from './HorizontalChipScroller';
 import { ModalTourBanner } from './InteractiveTourOverlay';
 
@@ -42,19 +45,17 @@ interface Props {
 
 export function getTodayISO(): string {
   const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
 }
 
 export function addDaysISO(baseISO: string, daysToAdd: number): string {
   const [y, m, d] = baseISO.split('-').map(Number);
   const dt = new Date(y, (m || 1) - 1, (d || 1) + daysToAdd);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
-    2,
-    '0'
-  )}-${String(dt.getDate()).padStart(2, '0')}`;
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+    dt.getDate()
+  ).padStart(2, '0')}`;
 }
 
 export function computeNextPaydayISO(
@@ -67,47 +68,37 @@ export function computeNextPaydayISO(
   const baseDate = advancePastToday
     ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     : now;
-
   const year = baseDate.getFullYear();
   const month = baseDate.getMonth();
   const currentDay = baseDate.getDate();
 
-  const formatISO = (dt: Date) => {
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  };
+  const formatISO = (dt: Date) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+      dt.getDate()
+    ).padStart(2, '0')}`;
 
   if (frequency === 'monthly') {
     const safeDay = Math.min(31, Math.max(1, dayOfMonth || 30));
-    const maxThisMonth = new Date(year, month + 1, 0).getDate();
-    const targetThisMonth = Math.min(safeDay, maxThisMonth);
-    if (targetThisMonth >= currentDay) {
-      return formatISO(new Date(year, month, targetThisMonth));
-    }
-    const maxNextMonth = new Date(year, month + 2, 0).getDate();
-    return formatISO(new Date(year, month + 1, Math.min(safeDay, maxNextMonth)));
+    const targetThisMonth = Math.min(safeDay, new Date(year, month + 1, 0).getDate());
+    if (targetThisMonth >= currentDay) return formatISO(new Date(year, month, targetThisMonth));
+    return formatISO(
+      new Date(year, month + 1, Math.min(safeDay, new Date(year, month + 2, 0).getDate()))
+    );
   }
 
   if (frequency === 'bi_monthly') {
     const maxThisMonth = new Date(year, month + 1, 0).getDate();
     const d1 = Math.min(15, maxThisMonth);
     const d2 = Math.min(30, maxThisMonth);
-
     if (currentDay <= d1) return formatISO(new Date(year, month, d1));
     if (currentDay <= d2) return formatISO(new Date(year, month, d2));
-
-    const maxNextMonth = new Date(year, month + 2, 0).getDate();
-    return formatISO(new Date(year, month + 1, Math.min(15, maxNextMonth)));
+    return formatISO(
+      new Date(year, month + 1, Math.min(15, new Date(year, month + 2, 0).getDate()))
+    );
   }
 
-  if (advancePastToday) {
-    return addDaysISO(getTodayISO(), 14);
-  }
-  if (hourlyAnchorISO && /^\d{4}-\d{2}-\d{2}$/.test(hourlyAnchorISO)) {
-    return hourlyAnchorISO;
-  }
+  if (advancePastToday) return addDaysISO(getTodayISO(), 14);
+  if (hourlyAnchorISO && /^\d{4}-\d{2}-\d{2}$/.test(hourlyAnchorISO)) return hourlyAnchorISO;
   return addDaysISO(getTodayISO(), 7);
 }
 
@@ -133,51 +124,46 @@ export function SalaryScheduleModal({
   const [hoursWorked, setHoursWorked] = useState('40');
   const [exchangeRate, setExchangeRate] = useState('58.50');
   const [hourlyPayoutDate, setHourlyPayoutDate] = useState(getTodayISO());
-
   const [employerNote, setEmployerNote] = useState('Salary Credit');
 
+  // Initialize only when modal transitions from closed -> open (prevents mobile focus jump)
+  const wasVisibleRef = useRef(false);
   useEffect(() => {
-    if (!visible) return;
-    if (schedule) {
-      setAmount(String(schedule.amount));
-      setWalletId(schedule.walletId || wallets[0]?.id || '');
-      setFrequency(schedule.frequency);
-      setDayOfMonth(String(schedule.dayOfMonth || 30));
-      setHourlyRate(schedule.hourlyRate ? String(schedule.hourlyRate) : '');
-      setHoursWorked(schedule.hoursWorked ? String(schedule.hoursWorked) : '40');
-      setExchangeRate(schedule.exchangeRateToPhp ? String(schedule.exchangeRateToPhp) : '58.50');
-      setHourlyPayoutDate(schedule.nextPaydayISO || getTodayISO());
-      setEmployerNote(schedule.employerNote || 'Salary Credit');
-    } else {
-      setWalletId(wallets[0]?.id ?? '');
-      setHourlyPayoutDate(getTodayISO());
+    if (visible && !wasVisibleRef.current) {
+      if (schedule) {
+        setAmount(String(schedule.amount));
+        setWalletId(schedule.walletId || wallets[0]?.id || '');
+        setFrequency(schedule.frequency);
+        setDayOfMonth(String(schedule.dayOfMonth || 30));
+        setHourlyRate(schedule.hourlyRate ? String(schedule.hourlyRate) : '');
+        setHoursWorked(schedule.hoursWorked ? String(schedule.hoursWorked) : '40');
+        setExchangeRate(schedule.exchangeRateToPhp ? String(schedule.exchangeRateToPhp) : '58.50');
+        setHourlyPayoutDate(schedule.nextPaydayISO || getTodayISO());
+        setEmployerNote(schedule.employerNote || 'Salary Credit');
+      } else {
+        setWalletId(wallets[0]?.id ?? '');
+        setHourlyPayoutDate(getTodayISO());
+      }
     }
+    wasVisibleRef.current = visible;
   }, [visible, schedule, wallets]);
 
   const parsedDay = Math.min(31, Math.max(1, parseInt(dayOfMonth, 10) || 30));
-
-  const computedHourlyPhp = (() => {
-    const rate = parseFloat(hourlyRate) || 0;
-    const hrs = parseFloat(hoursWorked) || 0;
-    const fx = parseFloat(exchangeRate) || 1;
-    return Math.round(rate * hrs * fx * 100) / 100;
-  })();
+  const computedHourlyPhp =
+    Math.round(
+      (parseFloat(hourlyRate) || 0) *
+        (parseFloat(hoursWorked) || 0) *
+        (parseFloat(exchangeRate) || 1) *
+        100
+    ) / 100;
 
   const effectivePhpAmount =
-    frequency === 'hourly'
-      ? computedHourlyPhp
-      : parseFloat(amount) || (tourActive ? 15000 : 0);
+    frequency === 'hourly' ? computedHourlyPhp : parseFloat(amount) || (tourActive ? 15000 : 0);
 
-  const previewNextDate = computeNextPaydayISO(
-    frequency,
-    parsedDay,
-    hourlyPayoutDate,
-    false
-  );
+  const previewNextDate = computeNextPaydayISO(frequency, parsedDay, hourlyPayoutDate, false);
 
   const buildPayload = (): SalarySchedule | null => {
     if (effectivePhpAmount <= 0 || !walletId) return null;
-
     return {
       enabled: true,
       amount: effectivePhpAmount,
@@ -224,7 +210,10 @@ export function SalaryScheduleModal({
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.backdrop}
+      >
         <View style={styles.card}>
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
@@ -236,13 +225,14 @@ export function SalaryScheduleModal({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.body}
+          >
             {tourActive && (
               <>
-                <ModalTourBanner
-                  stepIndex={tourStepIndex}
-                  onExitTour={onExitTour ?? onClose}
-                />
+                <ModalTourBanner stepIndex={tourStepIndex} onExitTour={onExitTour ?? onClose} />
                 <Pressable onPress={fillTourSample} style={styles.samplePill}>
                   <Sparkles size={14} color="#392F5A" />
                   <Text style={styles.samplePillText}>
@@ -258,50 +248,25 @@ export function SalaryScheduleModal({
 
             <Text style={styles.label}>Pay Schedule Type</Text>
             <View style={styles.freqRow}>
-              <Pressable
-                onPress={() => setFrequency('monthly')}
-                style={[styles.freqChip, frequency === 'monthly' && styles.freqChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'monthly' && styles.freqChipTextActive,
-                  ]}
+              {(
+                [
+                  ['monthly', 'Monthly'],
+                  ['bi_monthly', 'Bi-Monthly'],
+                  ['hourly', 'Per Hour'],
+                ] as [SalaryFrequency, string][]
+              ).map(([key, label]) => (
+                <Pressable
+                  key={key}
+                  onPress={() => setFrequency(key)}
+                  style={[styles.freqChip, frequency === key && styles.freqChipActive]}
                 >
-                  Monthly
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setFrequency('bi_monthly')}
-                style={[
-                  styles.freqChip,
-                  frequency === 'bi_monthly' && styles.freqChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'bi_monthly' && styles.freqChipTextActive,
-                  ]}
-                >
-                  Bi-Monthly
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setFrequency('hourly')}
-                style={[styles.freqChip, frequency === 'hourly' && styles.freqChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.freqChipText,
-                    frequency === 'hourly' && styles.freqChipTextActive,
-                  ]}
-                >
-                  Per Hour
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[styles.freqChipText, frequency === key && styles.freqChipTextActive]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
 
             {frequency === 'hourly' ? (
@@ -309,7 +274,7 @@ export function SalaryScheduleModal({
                 <View style={styles.hourlyHeaderRow}>
                   <Globe size={15} color="#392F5A" />
                   <Text style={styles.hourlyHeaderTitle}>
-                    International / Remote Hourly Rate
+                    International / Remote Hourly Rate (Numbers Only)
                   </Text>
                 </View>
 
@@ -318,31 +283,29 @@ export function SalaryScheduleModal({
                     <Text style={styles.subLabel}>Hourly Rate</Text>
                     <TextInput
                       value={hourlyRate}
-                      onChangeText={setHourlyRate}
+                      onChangeText={(t) => setHourlyRate(onlyDecimal(t))}
                       placeholder="15.00"
                       placeholderTextColor="#8B839E"
                       keyboardType="decimal-pad"
                       style={styles.compactInput}
                     />
                   </View>
-
                   <View style={{ flex: 1 }}>
                     <Text style={styles.subLabel}>Hours / Payout</Text>
                     <TextInput
                       value={hoursWorked}
-                      onChangeText={setHoursWorked}
+                      onChangeText={(t) => setHoursWorked(onlyDecimal(t))}
                       placeholder="40"
                       placeholderTextColor="#8B839E"
                       keyboardType="decimal-pad"
                       style={styles.compactInput}
                     />
                   </View>
-
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.subLabel}>FX to PHP (1=PHP)</Text>
+                    <Text style={styles.subLabel}>FX to PHP</Text>
                     <TextInput
                       value={exchangeRate}
-                      onChangeText={setExchangeRate}
+                      onChangeText={(t) => setExchangeRate(onlyDecimal(t))}
                       placeholder="58.50"
                       placeholderTextColor="#8B839E"
                       keyboardType="decimal-pad"
@@ -354,7 +317,8 @@ export function SalaryScheduleModal({
                 <View style={styles.computedPhpRow}>
                   <Text style={styles.computedPhpLabel}>Calculated Payout (PHP):</Text>
                   <Text style={styles.computedPhpVal}>
-                    ₱{computedHourlyPhp.toLocaleString('en-PH', {
+                    ₱
+                    {computedHourlyPhp.toLocaleString('en-PH', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
@@ -364,27 +328,23 @@ export function SalaryScheduleModal({
                 <Text style={styles.subLabel}>Next Payout Date (YYYY-MM-DD)</Text>
                 <TextInput
                   value={hourlyPayoutDate}
-                  onChangeText={setHourlyPayoutDate}
+                  onChangeText={(t) => setHourlyPayoutDate(onlyIsoDate(t))}
                   placeholder="2026-12-05"
                   placeholderTextColor="#8B839E"
+                  keyboardType="numbers-and-punctuation"
                   style={styles.compactInput}
                 />
               </View>
             ) : (
               <>
                 <Text style={[styles.label, isAmountFocused && styles.labelFocused]}>
-                  Net Pay Per Payout (PHP) {isAmountFocused ? '• Typing...' : ''}
+                  Net Pay Per Payout (Numbers Only) {isAmountFocused ? '• Typing...' : ''}
                 </Text>
-                <View
-                  style={[
-                    styles.amountBox,
-                    isAmountFocused && styles.amountBoxFocused,
-                  ]}
-                >
+                <View style={[styles.amountBox, isAmountFocused && styles.amountBoxFocused]}>
                   <Text style={styles.currencyPrefix}>₱</Text>
                   <TextInput
                     value={amount}
-                    onChangeText={setAmount}
+                    onChangeText={(t) => setAmount(onlyDecimal(t))}
                     onFocus={() => setIsAmountFocused(true)}
                     onBlur={() => setIsAmountFocused(false)}
                     placeholder="0.00"
@@ -398,7 +358,7 @@ export function SalaryScheduleModal({
 
             {frequency === 'monthly' && (
               <>
-                <Text style={styles.label}>Payday Date Each Month (1 – 31)</Text>
+                <Text style={styles.label}>Payday Date Each Month (1 – 31 • Numbers Only)</Text>
                 <View style={styles.presetRow}>
                   {['1', '15', '25', '30'].map((d) => (
                     <Pressable
@@ -418,7 +378,7 @@ export function SalaryScheduleModal({
                   ))}
                   <TextInput
                     value={dayOfMonth}
-                    onChangeText={(t) => setDayOfMonth(t.replace(/[^0-9]/g, '').slice(0, 2))}
+                    onChangeText={(t) => setDayOfMonth(onlyInteger(t, 2))}
                     keyboardType="number-pad"
                     placeholder="Day"
                     placeholderTextColor="#8B839E"
@@ -463,10 +423,10 @@ export function SalaryScheduleModal({
               </HorizontalChipScroller>
             )}
 
-            <Text style={styles.label}>Income Label</Text>
+            <Text style={styles.label}>Income Label (Letters & Numbers Only)</Text>
             <TextInput
               value={employerNote}
-              onChangeText={setEmployerNote}
+              onChangeText={(t) => setEmployerNote(onlyAlphaNumeric(t))}
               placeholder="e.g., Company Payroll, Client Hourly Payout"
               placeholderTextColor="#8B839E"
               style={styles.input}
@@ -519,7 +479,7 @@ export function SalaryScheduleModal({
             )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -606,7 +566,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   hourlyHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hourlyHeaderTitle: { fontSize: 13, fontWeight: '900', color: '#392F5A' },
+  hourlyHeaderTitle: { fontSize: 12.5, fontWeight: '900', color: '#392F5A' },
   hourlyGrid: { flexDirection: 'row', gap: 8 },
   compactInput: {
     borderWidth: 1.5,
@@ -748,16 +708,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 14,
   },
-  submitBtnTourHighlight: {
-    borderWidth: 3,
-    borderColor: '#392F5A',
-  },
+  submitBtnTourHighlight: { borderWidth: 3, borderColor: '#392F5A' },
   submitText: { color: '#FFF8F0', fontSize: 14, fontWeight: '800' },
-  secondaryActionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
-  },
+  secondaryActionsRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   creditNowBtn: {
     flex: 1,
     flexDirection: 'row',
