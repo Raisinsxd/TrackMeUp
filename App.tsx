@@ -1,9 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { User } from '@supabase/supabase-js';
-import { Cloud } from 'lucide-react-native'; // add Cloud to your existing lucide-react-native import
-import { pullCloudSnapshot, pushCloudSnapshot } from './lib/cloudSync';
-import { supabase } from './lib/supabase';
-import { AuthProfileModal } from './src/components/AuthProfileModal';
 import {
   Image,
   Platform,
@@ -17,10 +12,12 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Poppins_700Bold, useFonts } from '@expo-google-fonts/poppins';
+import { User } from '@supabase/supabase-js';
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Briefcase,
+  Cloud,
   CloudOff,
   Eye,
   EyeOff,
@@ -32,9 +29,12 @@ import {
   TrendingUp,
   Wallet as WalletIcon,
 } from 'lucide-react-native';
+import { pullCloudSnapshot, pushCloudSnapshot } from './lib/cloudSync';
 import { loadLocalStore, saveLocalStore } from './lib/storage';
+import { supabase } from './lib/supabase';
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { AddWalletModal } from './src/components/AddWalletModal';
+import { AuthProfileModal } from './src/components/AuthProfileModal';
 import {
   INTERACTIVE_TOUR_STEPS,
   InteractiveTourOverlay,
@@ -57,10 +57,6 @@ const getTodayKey = () => {
 };
 
 function MainDashboard() {
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authModalVisible, setAuthModalVisible] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [fontsLoaded] = useFonts({ Poppins_700Bold });
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -86,6 +82,12 @@ function MainDashboard() {
   const [analyticsSectionY, setAnalyticsSectionY] = useState(0);
   const [todayKey, setTodayKey] = useState(getTodayKey);
 
+  // Auth & Cloud Sync State
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authModalVisible, setAuthModalVisible] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
   // Onboarding & Local Hydration State
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
@@ -99,6 +101,8 @@ function MainDashboard() {
 
   const modalHandledRef = useRef(false);
   const lastCreditedDateRef = useRef<string | null>(null);
+  const latestDataRef = useRef({ wallets, transactions, salarySchedule });
+  latestDataRef.current = { wallets, transactions, salarySchedule };
 
   // Spotlight Refs
   const eyeBtnRef = useRef<View>(null);
@@ -114,53 +118,6 @@ function MainDashboard() {
 
   const isTarget = (stepId: string) => tourActive && currentTourStepId === stepId;
   const isDisabledByTour = (stepId: string) => tourActive && currentTourStepId !== stepId;
-
-  const syncWithCloud = useCallback(
-    async (activeUser: User | null, localWallets: Wallet[], localTx: Transaction[], localSal: SalarySchedule | null) => {
-      if (!activeUser) return;
-      setIsSyncing(true);
-      try {
-        const remote = await pullCloudSnapshot();
-        if (remote && (remote.wallets.length > 0 || remote.transactions.length > 0 || remote.salarySchedule)) {
-          setWallets(remote.wallets);
-          setTransactions(remote.transactions);
-          setSalarySchedule(remote.salarySchedule);
-          await saveLocalStore(remote);
-        } else if (localWallets.length > 0 || localTx.length > 0 || localSal) {
-          await pushCloudSnapshot({ wallets: localWallets, transactions: localTx, salarySchedule: localSal });
-        }
-        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      } finally {
-        setIsSyncing(false);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      const u = data.session?.user ?? null;
-      setAuthUser(u);
-      if (u) syncWithCloud(u, wallets, transactions, salarySchedule);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setAuthUser(u);
-      if (u) syncWithCloud(u, wallets, transactions, salarySchedule);
-    });
-    return () => sub.subscription.unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Auto-push changes to Supabase when signed in (never push sandbox tutorial data)
-  useEffect(() => {
-    if (!isHydrated || tourActive || !authUser) return;
-    const t = setTimeout(async () => {
-      const ok = await pushCloudSnapshot({ wallets, transactions, salarySchedule });
-      if (ok) setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    }, 600);
-    return () => clearTimeout(t);
-  }, [wallets, transactions, salarySchedule, isHydrated, tourActive, authUser]);
 
   // Auto-dismiss top alert toast within 3 seconds
   useEffect(() => {
@@ -216,22 +173,96 @@ function MainDashboard() {
     );
   }, []);
 
-  // Hydrate saved offline state on mount
+  const syncWithCloud = useCallback(async (activeUser: User | null) => {
+    if (!activeUser) return;
+    setIsSyncing(true);
+    try {
+      const remote = await pullCloudSnapshot();
+      const local = latestDataRef.current;
+
+      if (
+        remote &&
+        (remote.wallets.length > 0 ||
+          remote.transactions.length > 0 ||
+          remote.salarySchedule !== null)
+      ) {
+        setWallets(remote.wallets);
+        setTransactions(remote.transactions);
+        setSalarySchedule(remote.salarySchedule);
+        await saveLocalStore(remote);
+      } else if (
+        local.wallets.length > 0 ||
+        local.transactions.length > 0 ||
+        local.salarySchedule !== null
+      ) {
+        await pushCloudSnapshot(local);
+      }
+
+      setLastSyncedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      );
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  // Hydrate saved offline state on mount, then verify Supabase session
   useEffect(() => {
-    loadLocalStore().then((saved) => {
+    let mounted = true;
+    loadLocalStore().then(async (saved) => {
+      if (!mounted) return;
       setWallets(saved.wallets);
       setTransactions(saved.transactions);
       setSalarySchedule(saved.salarySchedule);
+      latestDataRef.current = {
+        wallets: saved.wallets,
+        transactions: saved.transactions,
+        salarySchedule: saved.salarySchedule,
+      };
       setPrivacyVisible(true);
       setIsHydrated(true);
+
+      const { data } = await supabase.auth.getSession();
+      const u = data.session?.user ?? null;
+      if (mounted && u) {
+        setAuthUser(u);
+        await syncWithCloud(u);
+      }
     });
-  }, []);
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const u = session?.user ?? null;
+      setAuthUser(u);
+      if (u && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+        syncWithCloud(u);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [syncWithCloud]);
 
   // Persist user data on change (skip sandbox tour state)
   useEffect(() => {
     if (!isHydrated || tourActive) return;
     saveLocalStore({ wallets, transactions, salarySchedule });
   }, [wallets, transactions, salarySchedule, isHydrated, tourActive]);
+
+  // Auto-push changes to Supabase when signed in (never push sandbox tutorial data)
+  useEffect(() => {
+    if (!isHydrated || tourActive || !authUser) return;
+    const t = setTimeout(async () => {
+      const ok = await pushCloudSnapshot({ wallets, transactions, salarySchedule });
+      if (ok) {
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        );
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [wallets, transactions, salarySchedule, isHydrated, tourActive, authUser]);
 
   // Check if a scheduled payday has arrived (fires at most once per date)
   useEffect(() => {
@@ -417,7 +448,6 @@ function MainDashboard() {
       }
     });
 
-    // Ensure Spending Breakdown percentages always sum to 100%
     const totalCategoryExpense = Object.values(categoryTotals).reduce((s, v) => s + v, 0);
     const sorted = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
     const rawPcts = sorted.map(([, amt]) =>
@@ -1026,24 +1056,7 @@ function MainDashboard() {
         </View>
       </ScrollView>
 
-      {/* Onboarding Modals */}
-       <AuthProfileModal
-        visible={authModalVisible}
-        user={authUser}
-        walletCount={wallets.length}
-        txCount={transactions.length}
-        isSyncing={isSyncing}
-        lastSyncedAt={lastSyncedAt}
-        onClose={() => setAuthModalVisible(false)}
-        onManualSync={() => syncWithCloud(authUser, wallets, transactions, salarySchedule)}
-        onSignedOut={() => {
-          setAuthUser(null);
-          setLastSyncedAt(null);
-          setBannerNotice('Signed out. Switched back to Local-First Offline Mode.');
-        }}
-      />       
-
-
+      {/* Modals */}
       <PrivacyConsentModal
         visible={privacyVisible}
         onAccept={() => {
@@ -1054,6 +1067,27 @@ function MainDashboard() {
           if (!hasLocalData) {
             setWelcomeVisible(true);
           }
+        }}
+      />
+
+      <AuthProfileModal
+        visible={authModalVisible}
+        user={authUser}
+        walletCount={wallets.length}
+        txCount={transactions.length}
+        isSyncing={isSyncing}
+        lastSyncedAt={lastSyncedAt}
+        onClose={() => setAuthModalVisible(false)}
+        onManualSync={() => syncWithCloud(authUser)}
+        onSignedOut={async () => {
+          setAuthUser(null);
+          setLastSyncedAt(null);
+          setWallets([]);
+          setTransactions([]);
+          setSalarySchedule(null);
+          setSelectedWalletId('ALL');
+          await saveLocalStore({ wallets: [], transactions: [], salarySchedule: null });
+          setBannerNotice('Signed out. Local session cleared for privacy.');
         }}
       />
 
@@ -1415,7 +1449,7 @@ const styles = StyleSheet.create({
   walletBalance: { fontSize: 19, fontWeight: '900', color: '#392F5A', marginTop: 4 },
   walletHint: { fontSize: 11, color: '#6E6485', marginTop: 6, fontWeight: '600' },
   bottomSplit: { gap: 16 },
-  bottomSplitDesktop: { flexDirection: 'row', alignItems: 'flex-start' },
+  bottomSplitDesktop: { flexDirection: 'row', alignItems: 'stretch' },
   analyticsColumn: { gap: 16 },
   panelCard: {
     backgroundColor: '#FFFFFF',
