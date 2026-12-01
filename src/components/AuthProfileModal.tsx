@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  AppState,
   Image,
   Modal,
   Platform,
@@ -23,11 +22,24 @@ const ALLOWED_PROTOCOLS = ['https:', 'http:', 'exp:', 'trackmeup:'];
 
 function isSafeRedirectUrl(url: string): boolean {
   try {
-    const parsed = new URL(url);
-    return ALLOWED_PROTOCOLS.includes(parsed.protocol);
+    return ALLOWED_PROTOCOLS.includes(new URL(url).protocol);
   } catch {
     return false;
   }
+}
+
+function extractAuthParams(rawUrl: string): { code: string | null; accessToken: string | null; refreshToken: string | null; errorDesc: string | null } {
+  const [basePart, hashPart = ''] = rawUrl.split('#');
+  const queryPart = basePart.includes('?') ? basePart.split('?')[1] : '';
+  const qParams = new URLSearchParams(queryPart);
+  const hParams = new URLSearchParams(hashPart);
+
+  return {
+    code: qParams.get('code') || hParams.get('code'),
+    accessToken: hParams.get('access_token') || qParams.get('access_token'),
+    refreshToken: hParams.get('refresh_token') || qParams.get('refresh_token'),
+    errorDesc: qParams.get('error_description') || hParams.get('error_description') || qParams.get('error'),
+  };
 }
 
 interface Props {
@@ -54,38 +66,33 @@ export function AuthProfileModal({
   onSignedOut,
 }: Props) {
   const [loading, setLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastAuthAttemptRef = useRef(0);
   const usedAuthCodesRef = useRef<Set<string>>(new Set());
 
   const completeOAuthFromUrl = useCallback(async (callbackUrl: string | null) => {
     if (!callbackUrl) return false;
-    if (!callbackUrl.includes('code=') && !callbackUrl.includes('access_token=')) {
+    const { code, accessToken, refreshToken, errorDesc } = extractAuthParams(callbackUrl);
+
+    if (errorDesc) {
+      setErrorMsg(decodeURIComponent(errorDesc.replace(/\+/g, ' ')));
+      setLoading(false);
       return false;
     }
 
+    if (!code && !accessToken) return false;
+
     try {
-      const [baseAndQuery, hashPart = ''] = callbackUrl.split('#');
-      const parsed = Linking.parse(baseAndQuery);
-      const hashParams = new URLSearchParams(hashPart);
-
-      const code =
-        typeof parsed.queryParams?.code === 'string'
-          ? parsed.queryParams.code
-          : hashParams.get('code');
-
+      setStatusMsg('Completing secure sign-in...');
       if (code && !usedAuthCodesRef.current.has(code)) {
         usedAuthCodesRef.current.add(code);
-        setLoading(true);
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (error) throw error;
         return true;
       }
 
-      const accessToken = hashParams.get('access_token');
-      const refreshToken = hashParams.get('refresh_token');
       if (accessToken && refreshToken) {
-        setLoading(true);
         const { error } = await supabase.auth.setSession({
           access_token: accessToken,
           refresh_token: refreshToken,
@@ -94,45 +101,29 @@ export function AuthProfileModal({
         return true;
       }
     } catch (err: any) {
-      setErrorMsg(err?.message ?? 'Could not finish sign-in from redirect URL.');
+      setErrorMsg(err?.message ?? 'Session exchange failed.');
     } finally {
+      setStatusMsg(null);
       setLoading(false);
     }
     return false;
   }, []);
 
-  // Check initial URL, foreground resume URL, and live URL events for Expo Go
   useEffect(() => {
     if (Platform.OS === 'web') return;
-
-    Linking.getInitialURL().then((initialUrl) => {
-      completeOAuthFromUrl(initialUrl);
-    });
-
-    const urlSub = Linking.addEventListener('url', ({ url }) => {
+    const sub = Linking.addEventListener('url', ({ url }) => {
       try {
         WebBrowser.dismissAuthSession();
       } catch {}
       completeOAuthFromUrl(url);
     });
-
-    const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        Linking.getInitialURL().then((activeUrl) => {
-          completeOAuthFromUrl(activeUrl);
-        });
-      }
-    });
-
-    return () => {
-      urlSub.remove();
-      appSub.remove();
-    };
+    return () => sub.remove();
   }, [completeOAuthFromUrl]);
 
   useEffect(() => {
     if (user) {
       setLoading(false);
+      setStatusMsg(null);
       setErrorMsg(null);
     }
   }, [user]);
@@ -145,15 +136,14 @@ export function AuthProfileModal({
       return;
     }
     if (!isSupabaseConfigured) {
-      setErrorMsg('Supabase keys are missing in .env. Add EXPO_PUBLIC_SUPABASE_URL & ANON_KEY.');
+      setErrorMsg('Missing Supabase environment keys.');
       return;
     }
 
     lastAuthAttemptRef.current = now;
     setLoading(true);
     setErrorMsg(null);
-
-    const safetyTimer = setTimeout(() => setLoading(false), 12000);
+    setStatusMsg('Connecting to Google...');
 
     try {
       const redirectTo =
@@ -162,7 +152,7 @@ export function AuthProfileModal({
           : Linking.createURL('auth/callback');
 
       if (!isSafeRedirectUrl(redirectTo)) {
-        throw new Error(`Blocked untrusted redirect URL: ${redirectTo}`);
+        throw new Error(`Invalid redirect URL: ${redirectTo}`);
       }
 
       const { data, error } = await supabase.auth.signInWithOAuth({
@@ -176,22 +166,19 @@ export function AuthProfileModal({
       if (error) throw error;
 
       if (Platform.OS !== 'web' && data?.url) {
-        if (Platform.OS === 'android') {
-          await Linking.openURL(data.url);
+        setStatusMsg('Waiting for Google account selection...');
+        const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+        if (res.type === 'success' && res.url) {
+          await completeOAuthFromUrl(res.url);
         } else {
-          const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-          if (res.type === 'success' && res.url) {
-            await completeOAuthFromUrl(res.url);
-          } else {
-            setLoading(false);
-          }
+          setStatusMsg(null);
+          setLoading(false);
         }
       }
     } catch (err: any) {
-      setErrorMsg(err?.message ?? 'Google sign-in failed. Please try again.');
+      setErrorMsg(err?.message ?? 'Google sign-in failed.');
+      setStatusMsg(null);
       setLoading(false);
-    } finally {
-      clearTimeout(safetyTimer);
     }
   };
 
@@ -207,8 +194,6 @@ export function AuthProfileModal({
 
   const avatarUrl = user?.user_metadata?.avatar_url;
   const fullName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'TrackMeUp User';
-  const debugRedirect =
-    Platform.OS === 'web' ? 'Web Origin' : Linking.createURL('auth/callback');
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
@@ -256,9 +241,7 @@ export function AuthProfileModal({
                   </View>
                 </View>
 
-                {lastSyncedAt && (
-                  <Text style={styles.syncMeta}>Last synced: {lastSyncedAt}</Text>
-                )}
+                {lastSyncedAt && <Text style={styles.syncMeta}>Last synced: {lastSyncedAt}</Text>}
 
                 <Pressable
                   disabled={isSyncing}
@@ -284,6 +267,7 @@ export function AuthProfileModal({
                   Sign in with Google to securely sync your wallets, transactions, and auto-salary schedules between your phone and PC. Protected by Row-Level Security (RA 10173).
                 </Text>
 
+                {statusMsg && <Text style={styles.statusBox}>{statusMsg}</Text>}
                 {errorMsg && <Text style={styles.errorBox}>{errorMsg}</Text>}
 
                 <Pressable
@@ -317,10 +301,10 @@ const styles = StyleSheet.create({
   logo: { width: 168, height: 96, alignSelf: 'center', marginVertical: 4 },
   guestTitle: { fontSize: 18, fontWeight: '900', color: '#392F5A', textAlign: 'center' },
   guestDesc: { fontSize: 12.5, color: '#392F5A', textAlign: 'center', lineHeight: 18, opacity: 0.85 },
+  statusBox: { fontSize: 12, fontWeight: '700', color: '#392F5A', backgroundColor: '#9DD9D2', padding: 9, borderRadius: 10, textAlign: 'center' },
   errorBox: { fontSize: 12, fontWeight: '700', color: '#FFF8F0', backgroundColor: '#E06D00', padding: 10, borderRadius: 10, textAlign: 'center' },
   googleBtn: { backgroundColor: '#FF8811', borderWidth: 1.5, borderColor: '#392F5A', paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
   googleBtnText: { color: '#FFF8F0', fontSize: 15, fontWeight: '900' },
-  redirectHint: { fontSize: 10.5, color: '#6E6485', textAlign: 'center' },
   profileCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: '#E5DCCE' },
   avatar: { width: 48, height: 48, borderRadius: 999, borderWidth: 1.5, borderColor: '#392F5A' },
   avatarFallback: { width: 48, height: 48, borderRadius: 999, backgroundColor: '#392F5A', alignItems: 'center', justifyContent: 'center' },
