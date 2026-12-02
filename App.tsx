@@ -1,4 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil } from 'lucide-react-native'; // add Pencil to your existing lucide-react-native import
+import { EditWalletModal } from './src/components/EditWalletModal';
+import { EditTransactionModal } from './src/components/EditTransactionModal';
+import {
+  recalculateWalletsOnTxDelete,
+  recalculateWalletsOnTxEdit,
+} from './src/utils/ledgerMath';
+import {
+  syncDeleteTransaction,
+  syncDeleteWallet,
+} from './lib/cloudSync';
 import {
   Image,
   Platform,
@@ -1189,6 +1200,57 @@ function MainDashboard() {
 }
 
 export default function App() {
+  const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const handleUpdateWallet = async (updated: Wallet) => {
+  setWallets((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+  showToast(`Updated "${updated.name}"`, 'success');
+  if (user) {
+    await syncUpsertWallet(user.id, updated).catch(() => {});
+  }
+};
+
+const handleDeleteWallet = async (walletId: string) => {
+  const target = wallets.find((w) => w.id === walletId);
+  const removedTxIds = transactions.filter((t) => t.walletId === walletId).map((t) => t.id);
+  setWallets((prev) => prev.filter((w) => w.id !== walletId));
+  setTransactions((prev) => prev.filter((t) => t.walletId !== walletId));
+  if (selectedWalletFilter === walletId) setSelectedWalletFilter('all');
+  showToast(`Deleted "${target?.name ?? 'Wallet'}"`, 'info');
+  if (user) {
+    for (const txId of removedTxIds) {
+      await syncDeleteTransaction(user.id, txId).catch(() => {});
+    }
+    await syncDeleteWallet(user.id, walletId).catch(() => {});
+  }
+};
+
+const handleUpdateTransaction = async (updated: Transaction) => {
+  const original = transactions.find((t) => t.id === updated.id);
+  if (!original) return;
+  const nextWallets = recalculateWalletsOnTxEdit(wallets, original, updated);
+  setWallets(nextWallets);
+  setTransactions((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+  showToast('Transaction updated & balance recalculated', 'success');
+  if (user) {
+    await syncUpsertTransaction(user.id, updated).catch(() => {});
+    for (const w of nextWallets) {
+      await syncUpsertWallet(user.id, w).catch(() => {});
+    }
+  }
+};
+
+const handleDeleteTransaction = async (tx: Transaction) => {
+  const nextWallets = recalculateWalletsOnTxDelete(wallets, tx);
+  setWallets(nextWallets);
+  setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
+  showToast('Transaction deleted & balance restored', 'info');
+  if (user) {
+    await syncDeleteTransaction(user.id, tx.id).catch(() => {});
+    const affected = nextWallets.find((w) => w.id === tx.walletId);
+    if (affected) await syncUpsertWallet(user.id, affected).catch(() => {});
+  }
+};
   return (
     <SafeAreaProvider>
       <MainDashboard />

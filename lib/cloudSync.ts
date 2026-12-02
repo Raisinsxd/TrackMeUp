@@ -172,3 +172,23 @@ export async function pushCloudSnapshot(snapshot: CloudSnapshot): Promise<boolea
     isPushing = false;
   }
 }
+
+export async function syncDeleteWallet(userId: string, walletId: string): Promise<void> {
+  if (!isSupabaseConfigured || !userId) return;
+  const { error } = await supabase
+    .from('wallets')
+    .delete()
+    .eq('id', walletId)
+    .eq('user_id', userId);
+  if (error) throw error;
+}
+
+export async function syncDeleteTransaction(userId: string, transactionId: string): Promise<void> {
+  if (!isSupabaseConfigured || !userId) return;
+  const { error } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', transactionId)
+    .eq('user_id', userId);
+  if (error) throw error;
+}
