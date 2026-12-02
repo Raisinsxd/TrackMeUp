@@ -129,7 +129,11 @@ export function EditWalletModal({
                 <Pressable
                   key={hex}
                   onPress={() => setColor(hex)}
-                  style={[styles.swatch, { backgroundColor: hex }, color === hex && styles.swatchSelected]}
+                  style={[
+                    styles.swatch,
+                    { backgroundColor: hex },
+                    color === hex && styles.swatchSelected,
+                  ]}
                 >
                   {color === hex && (
                     <Check
@@ -153,7 +157,8 @@ export function EditWalletModal({
             ) : (
               <View style={styles.confirmBox}>
                 <Text style={styles.confirmText}>
-                  Delete "{wallet.name}"{linkedTxCount > 0 ? ` and its ${linkedTxCount} transaction(s)` : ''}? This cannot be undone.
+                  Delete "{wallet.name}"
+                  {linkedTxCount > 0 ? ` and its ${linkedTxCount} transaction(s)` : ''}? This cannot be undone.
                 </Text>
                 <View style={styles.confirmRow}>
                   <Pressable onPress={() => setConfirmDelete(false)} style={styles.cancelConfirmBtn}>
